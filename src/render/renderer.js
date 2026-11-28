@@ -6,6 +6,14 @@ import { layerAt } from '../sim/world.js';
 import { makeDetailTexture, makeBarkTexture, makeCloudTexture, textureSizeFor } from './textures.js';
 import { BuildingRenderer } from './buildings.js';
 import { LifeRenderer } from './life.js';
+import { Avatar } from './avatar.js';
+import { EffectComposer } from '../../vendor/postprocessing/EffectComposer.js';
+import { RenderPass } from '../../vendor/postprocessing/RenderPass.js';
+import { BokehPass } from '../../vendor/postprocessing/BokehPass.js';
+import { AfterimagePass } from '../../vendor/postprocessing/AfterimagePass.js';
+import { UnrealBloomPass } from '../../vendor/postprocessing/UnrealBloomPass.js';
+import { SMAAPass } from '../../vendor/postprocessing/SMAAPass.js';
+import { OutputPass } from '../../vendor/postprocessing/OutputPass.js';
 
 const SOIL_COLORS = [[0.24, 0.17, 0.10], [0.42, 0.33, 0.22], [0.55, 0.38, 0.26], [0.86, 0.76, 0.55], [0.55, 0.53, 0.5], [0.45, 0.44, 0.43]];
 const GRASS = [[0.20, 0.36, 0.13], [0.62, 0.55, 0.32], [0.45, 0.5, 0.42], [0.33, 0.5, 0.2]];
@@ -20,7 +28,7 @@ export function detectQuality() {
 export class WorldRenderer {
   constructor(canvas, sim, quality) {
     this.sim = sim; this.quality = quality;
-    this.r = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
+    this.r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.pixelRatio = Math.min(window.devicePixelRatio, quality === 'low' ? 1 : quality === 'ultra' ? 2 : 1.5);
     this.r.setPixelRatio(this.pixelRatio);
     this.r.toneMapping = THREE.ACESFilmicToneMapping; // HDR → 表示域
@@ -34,15 +42,27 @@ export class WorldRenderer {
     this.buildLights(); this.buildTerrain(); this.buildWater(); this.buildPlants(); this.buildSky(); this.buildPrecip();
     this.buildings = new BuildingRenderer(this.scene, sim, quality);
     this.life = new LifeRenderer(this.scene, sim);
-    this.avatar = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x5577aa, roughness: 0.8 }));
-    this.avatar.castShadow = true; this.scene.add(this.avatar);
+    this.avatar = new Avatar(this.scene, sim);
+    this.freeCam = null; this.focus = 8; this.exposureComp = 0;
+    this.r.domElement.style.touchAction = 'none';
     this.view = 'first';
     this.frameTimes = [];
     this.lastPlantVersion = -1;
     this.resize();
     addEventListener('resize', () => this.resize());
+    this.setupPost();
   }
-  resize() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  resize() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.composer?.setSize(w, h); }
+  // 第86・88章：ポストプロセス（被写界深度・モーションブラー・ブルーム・高品質アンチエイリアス・HDR出力）
+  setupPost() {
+    const c = this.composer = new EffectComposer(this.r);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    this.bokeh = new BokehPass(this.scene, this.camera, { focus: 8, aperture: 0.0008, maxblur: 0.008 }); this.bokeh.enabled = false; c.addPass(this.bokeh);
+    this.blur = new AfterimagePass(0.6); this.blur.enabled = false; c.addPass(this.blur);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.25, 0.4, 0.92); this.bloom.enabled = this.quality === 'high' || this.quality === 'ultra'; c.addPass(this.bloom);
+    c.addPass(new OutputPass());
+    this.smaa = new SMAAPass(innerWidth * this.pixelRatio, innerHeight * this.pixelRatio); this.smaa.enabled = this.quality !== 'low'; c.addPass(this.smaa);
+  }
   buildLights() {
     this.sun = new THREE.DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
@@ -300,15 +320,24 @@ export class WorldRenderer {
   render(dt, cam) {
     const s = this.sim;
     this.camera.fov = s.settings.fov; this.camera.updateProjectionMatrix();
-    const eye = new THREE.Vector3(s.player.x, s.player.y + (cam.bob ?? 0), s.player.z);
-    const fwd = new THREE.Vector3(Math.sin(s.player.yaw) * Math.cos(s.player.pitch), Math.sin(s.player.pitch), -Math.cos(s.player.yaw) * Math.cos(s.player.pitch));
-    this.avatar.position.set(s.player.x, s.player.y - 0.95, s.player.z);
-    this.avatar.visible = this.view !== 'first';
-    if (this.view === 'third') this.camera.position.copy(eye).addScaledVector(fwd, -5).add(new THREE.Vector3(0, 1.2, 0));
+    const src = this.freeCam ?? s.player;
+    const eye = new THREE.Vector3(src.x, src.y + (this.freeCam ? 0 : cam.bob ?? 0), src.z);
+    const fwd = new THREE.Vector3(Math.sin(src.yaw) * Math.cos(src.pitch), Math.sin(src.pitch), -Math.cos(src.yaw) * Math.cos(src.pitch));
+    this.avatar.update(dt, cam.avatar ?? {});
+    this.avatar.root.visible = this.view !== 'first' || !!this.freeCam;
+    if (this.view === 'third' && !this.freeCam) this.camera.position.copy(eye).addScaledVector(fwd, -4).add(new THREE.Vector3(0, 0.8, 0));
     else this.camera.position.copy(eye);
     this.camera.lookAt(eye.clone().add(fwd));
+    // 水中視点：カメラが水面より下なら青く霞み、音もこもる
+    const ci = idx(Math.max(0, Math.min(SIZE - 1, Math.floor(this.camera.position.x / CELL))), Math.max(0, Math.min(SIZE - 1, Math.floor(this.camera.position.z / CELL))));
+    this.underwater = this.camera.position.y < s.world.height[ci] + s.water.depth[ci] && s.water.depth[ci] > 0.2;
     this.updateSky(dt); this.updatePrecip(dt);
+    if (this.underwater) { const c = new THREE.Color(0.05, 0.22, 0.3).lerp(new THREE.Color(0.25, 0.2, 0.1), s.water.turbidity[ci]); this.scene.fog.color.copy(c); this.scene.background = c; this.scene.fog.near = 0.5; this.scene.fog.far = 4 + s.water.clarity(ci) * 18; }
+    this.r.toneMappingExposure *= Math.pow(2, this.exposureComp);
+    this.bokeh.enabled = !!s.settings.depthOfField; if (this.bokeh.enabled) this.bokeh.uniforms.focus.value = this.focus;
+    this.blur.enabled = !!s.settings.motionBlur;
     this.buildings.syncParts(); this.buildings.syncEntities(); this.life.sync(this.camera);
-    this.r.render(this.scene, this.camera);
+    this.composer.render(dt);
+    if (this.captureNext) { const cb = this.captureNext; this.captureNext = null; this.r.domElement.toBlob(cb, 'image/png'); }
   }
 }

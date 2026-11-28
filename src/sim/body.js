@@ -71,6 +71,7 @@ export class Body {
     if (!(env.rain > 0.05) && !env.inWater) this.wetness = clamp(this.wetness - dry * h * 0.8, 0, 1);
     this.satisfaction = clamp(this.satisfaction - 2 * h, 0, 100);
   }
+  nap(hours = 1) { this.fatigue = clamp(this.fatigue - hours * 8, 0, 100); this.sleepNeed = clamp(this.sleepNeed - hours * 6, 0, 100); this.stamina = 100; }
   sleep(hours, quality) {
     this.sleepQuality = quality;
     this.sleepNeed = clamp(this.sleepNeed - hours * 12.5 * (0.4 + quality * 0.6), 0, 100);

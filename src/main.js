@@ -12,6 +12,11 @@ import { clamp } from './core/rng.js';
 import { CROPS, CROP_INDEX, CROP_STAGES, FRUIT_TREES, FRUIT_INDEX } from './sim/farming.js';
 import { SPECIES_BY_ID } from './sim/animals.js';
 import { FISH_BY_ID } from './sim/fishing.js';
+import { AudioEngine, footstepSurface } from './audio/audio.js';
+import { COOKWARE, CUTS, isUsable } from './sim/food.js';
+import { DISH_ID } from './sim/items.js';
+import { FABRICS, GARMENTS, garmentProps, wash as washGarment, repair as repairGarment } from './sim/clothing.js';
+import { LIFESTYLES, applyLifestyle } from './sim/lifestyle.js';
 
 const $ = (s) => document.querySelector(s);
 const storage = typeof indexedDB !== 'undefined' ? new IDBStorage() : new MemoryStorage();
@@ -68,14 +73,22 @@ async function doSave(auto = false) {
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
-  updatePlayer(dt);
+  const px = sim.player.x, pz = sim.player.z;
+  if (view.freeCam) updateFreeCam(dt); else updatePlayer(dt);
+  const spd = Math.hypot(sim.player.x - px, sim.player.z - pz) / Math.max(dt, 1e-3);
   updateBuildTarget();
   updateHUD();
-  view.render(dt, { bob: sim.settings.cameraShake ? Math.sin(bobT) * 0.04 : 0 });
+  try { audioTick(dt); } catch (err) { console.warn(err); }
+  view.avatar.setTool(heldToolId());
+  view.render(dt, { bob: sim.settings.cameraShake ? Math.sin(bobT) * 0.04 : 0, avatar: avatarState(spd) });
+  $('#drops').style.opacity = sim.weather.precip > 0.1 && !sim.indoor.roomAt(sim.player.x, sim.player.z, feetY()) && sim.player.pitch > -0.3 && !view.underwater && sim.airT[sim.playerCell()] > 1 ? Math.min(0.8, sim.weather.precip) : 0;
+  $('#underwater').style.opacity = view.underwater ? 1 : 0;
   view.adapt(dt * 1000);
   requestAnimationFrame(loop);
 }
 
+function heldToolId() { const order = ['iron_axe', 'stone_axe', 'shovel', 'hoe', 'hammer', 'saw', 'pickaxe', 'rod_carbon', 'rod_bamboo']; return sim.entities.held() ? null : order.find((k) => sim.inventory[k]) ?? null; }
+function updateFreeCam(dt) { const c = view.freeCam, sp = keys.has('ShiftLeft') ? 20 : 6; let mx = 0, mz = 0; if (keys.has('KeyW')) mz += 1; if (keys.has('KeyS')) mz -= 1; if (keys.has('KeyA')) mx -= 1; if (keys.has('KeyD')) mx += 1; mx += touch.move.x; mz -= touch.move.y; c.x += (mx * Math.cos(c.yaw) + mz * Math.sin(c.yaw) * Math.cos(c.pitch)) * sp * dt; c.z += (mx * Math.sin(c.yaw) - mz * Math.cos(c.yaw) * Math.cos(c.pitch)) * sp * dt; c.y += (mz * Math.sin(c.pitch) + (keys.has('Space') ? 1 : 0) - (keys.has('KeyC') ? 1 : 0)) * sp * dt; }
 function frontPos(d) { return [sim.player.x + Math.sin(sim.player.yaw) * d, sim.player.z - Math.cos(sim.player.yaw) * d]; }
 function feetY() { return sim.player.y - 1.65; }
 function groundAt(x, z) {
@@ -110,7 +123,9 @@ function updatePlayer(dt) {
     slope = (h1 - h0) / Math.max(1e-4, Math.hypot(dx, dz));
     const nx = clamp(p.x + dx, 1, (SIZE - 2) * CELL), nz = clamp(p.z + dz, 1, (SIZE - 2) * CELL);
     const blocked = sim.structure.blocks(p.x, p.z, nx, nz, feetY());
-    if ((slope > 1.4 && !s.flight && !inWater) || blocked) { /* 急斜面・壁は通れない */ }
+    climbing = false;
+    if (slope > 1.4 && !s.flight && !inWater && !blocked && keys.has('Space') && sim.body.stamina > 8) { climbing = true; p.x += dx * 0.3; p.z += dz * 0.3; p.y = Math.max(p.y, sim.heightAt(p.x, p.z) + 1.65); sim.body.stamina = Math.max(0, sim.body.stamina - dt * 12); } // 岩登り：スタミナを使ってゆっくり登る
+    else if ((slope > 1.4 && !s.flight && !inWater) || blocked) { /* 急斜面・壁は通れない */ }
     else { p.x = nx; p.z = nz; }
     bobT += dt * speed * 5;
   }
@@ -123,7 +138,15 @@ function updatePlayer(dt) {
   }
   const ground = groundAt(p.x, p.z);
   const waterSurf = sim.world.height[i] + sim.water.depth[i];
-  const target = p.sitting ? ground + 1.1 : inWater ? waterSurf + 0.3 : ground + 1.65;
+  // はしご：はしごのあるマスでは上下に移動できる
+  const lad = [...sim.structure.parts.values()].find((q) => q.kind === 'ladder' && q.state === 'built' && Math.floor(p.x / CELL) === q.cx && Math.floor(p.z / CELL) === q.cz && feetY() > q.y - 0.5 && feetY() < q.y + STORY + 0.2);
+  p.onLadder = !!lad;
+  if (lad && (keys.has('KeyW') || keys.has('Space') || touch.move.y < -0.5)) { p.y += 1.2 * dt; vy = 0; return; }
+  if (lad && keys.has('KeyC')) { p.y -= 1.2 * dt; vy = 0; if (feetY() > ground + 0.1) return; }
+  // 潜水：Cで潜る。スタミナが減ると自動で浮上（溺れることはない）
+  diving = inWater && keys.has('KeyC') && sim.body.stamina > 15;
+  if (diving) sim.body.stamina = Math.max(0, sim.body.stamina - dt * 6);
+  const target = p.sitting ? ground + 1.1 : inWater ? (diving ? Math.max(ground + 0.5, waterSurf - 1.8) : waterSurf + 0.3) : ground + 1.65;
   if (s.flight) { p.y += vy * dt; vy *= 0.9; if (keys.has('KeyC')) p.y -= 4 * dt; p.y = Math.max(p.y, target); }
   else { vy -= 9.8 * dt; p.y += vy * dt; if (p.y <= target) { p.y = target; vy = 0; } }
 }
@@ -194,6 +217,9 @@ function contextActions() {
         if (f.kind === 'furnace') out.push([`炉 ${f.temp.toFixed(0)}℃${f.job ? `・${ITEMS[RECIPES[f.job.recipe].out[0]].name} ${(f.job.progress / RECIPES[f.job.recipe].time * 100).toFixed(0)}%` : ''}`, () => openCraft()]);
       }
       if (f.kind === 'workbench') out.push(['製作する', () => openCraft()]);
+      if (f.kind === 'campfire' || f.kind === 'kitchen_stove') { out.push(['燃料をくべる', () => res(F.addFuel(e), (r) => r.msg)]); out.push([f.lit ? '火を消す' : '火を入れる', () => toast(F.light(e))]); out.push([e._cook ? `料理中（${COOKWARE[e._cook.ware].name}）` : '料理する', () => openCook(e)]); }
+      if (f.kind === 'tent' || f.kind === 'hammock') out.push([`${f.kind === 'tent' ? 'テント' : 'ハンモック'}で眠る（${sim.settings.wakeHour}時まで）`, () => { const q = F.sleepIn(e, sleepHoursUntilWake()); afterTimeSkip(); toast(`ぐっすり眠った（睡眠の質 ${(q * 100).toFixed(0)}%）`); }]);
+      if (f.kind === 'smoker' || f.kind === 'quern' || f.kind === 'churn' || f.kind === 'kitchen_stove') out.push(['製作（この設備を使うレシピ）', () => openCraft()]);
       if (f.kind === 'feeder') out.push([`飼料を補充（${f.feedKg.toFixed(1)}kg）`, () => res(F.refillFeeder(e), (r) => r.msg)]);
       if (f.kind === 'trough' && sim.inventory.bucket?.water > 0) out.push([`水を入れる（${f.liters.toFixed(0)}L）`, () => { F.fillTrough(e, sim.inventory.bucket.water); sim.inventory.bucket.water = 0; sim.recalcWeight(); toast('水を入れた'); }]);
       if (f.kind === 'straw_bed') out.push([`厩肥を回収（汚れ${(f.soil * 100).toFixed(0)}%）`, () => res(F.collectManure(e), '厩肥を回収し、わらを交換した')]);
@@ -323,12 +349,103 @@ function renderBuildInfo() {
   $('#build-info').innerHTML = html;
 }
 
+// ===== 第68〜72・88〜92章のUI =====
+const audio = new AudioEngine();
+addEventListener('pointerdown', () => audio.start(), { once: true });
+addEventListener('keydown', () => audio.start(), { once: true });
+let stepSoundT = 0, animalCallT = 0, climbing = false, diving = false;
+function audioTick(dt) {
+  if (!audio.enabled) return;
+  const p = sim.player, g = sim.groundInfo(p.x, p.z), room = sim.indoor.roomAt(p.x, p.z, feetY()), rs = room ? sim.indoor.state.get(room.id) : null;
+  const fire = sim.furniture.lights().some((e) => e.f.kind !== 'lamp' && Math.hypot(e.x - p.x, e.z - p.z) < 8);
+  let water = 0; for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283; const gi = sim.groundInfo(p.x + Math.cos(a) * 8, p.z + Math.sin(a) * 8); water = Math.max(water, gi.water > 0.1 ? Math.min(1, 0.2 + sim.water.speed[gi.i]) : 0); }
+  const cave = !!sim.underground?.inside;
+  audio.update({ wind: sim.weather.windSpeed, rain: sim.weather.precip, water, fire, indoor: !!rs, room: !!rs, rt60: rs?.RT60 ?? 0.3, cave, underwater: view.underwater });
+  audio.listener([view.camera.position.x, view.camera.position.y, view.camera.position.z], [Math.sin(p.yaw), Math.sin(p.pitch), -Math.cos(p.yaw)]);
+  // 足音：地面・床の素材で変わる
+  stepSoundT += dt * (playerState.activity ? (playerState.activity > 1 ? 3 : 1.9) : 0);
+  if (stepSoundT > 1) { stepSoundT = 0; const fl = sim.structure.floorUnder(p.x, p.z, feetY()); const surf = footstepSurface(g, fl ? (PARTS[fl.type].mat.startsWith('wood') ? 'wood' : 'stone') : null); audio.footstep([p.x, feetY(), p.z], surf, 1 + sim.body.carried / 60); }
+  // 物体の衝突音
+  for (const im of sim.entities.impacts?.splice(0) ?? []) audio.impact([im.x, im.y, im.z], im.material, im.mass, im.speed, { blocked: false });
+  // 動物の声（近くの起きている動物がときどき鳴く。壁越しはこもる）
+  animalCallT -= dt;
+  if (animalCallT < 0) { animalCallT = 2 + Math.random() * 6; const a = sim.animals.list.filter((x) => x.state !== 'sleep' && Math.hypot(x.x - p.x, x.z - p.z) < 60)[Math.floor(Math.random() * 20)]; if (a) { const sp = SPECIES_BY_ID[a.sp]; audio.animal([a.x, a.y + 0.5, a.z], sp.voice, sp.plan, { blocked: sim.structure.blocks(p.x, p.z, a.x, a.z, feetY()) }); } }
+  for (const e of sim.entities.list) if (e._cook && Math.hypot(e.x - p.x, e.z - p.z) < 10 && Math.random() < dt * 2) audio.work([e.x, e.y + 0.6, e.z], e._cook.waterKg > 0.05 && e._cook.waterT >= 99 ? 'boil' : 'sizzle');
+}
+function avatarState(speed) {
+  const p = sim.player, i = sim.playerCell();
+  const pose = p.sitting ? 'sit' : diving ? 'dive' : sim.water.depth[i] > 1.1 ? 'swim' : climbing ? 'climb' : p.onLadder ? 'ladder' : sim.entities.held() ? 'carry' : null;
+  return { speed, pose };
+}
+function workSound(kind) { audio.work([sim.player.x + Math.sin(sim.player.yaw), sim.player.y - 0.5, sim.player.z - Math.cos(sim.player.yaw)], kind); view.avatar.act(); }
+
+// ---- 料理パネル（第68章） ----
+let cookHost = null;
+function openCook(e) { cookHost = e; $('#cook').classList.add('open'); renderCook(); }
+function renderCook() {
+  const e = cookHost; if (!e) return;
+  const c = e._cook, inv = sim.inventory;
+  if (!c) { $('#cook-body').innerHTML = `<p>調理器具を選んでください（熱源：${ITEMS[e.item].name}${e.f.lit ? '・燃焼中' : '・火が入っていません'}）</p>` + ['pot', 'pan', ...(e.f.kind === 'kitchen_stove' ? ['oven'] : [])].map((w) => `<button data-ware="${w}">${COOKWARE[w].name}</button>`).join(''); document.querySelectorAll('[data-ware]').forEach((b) => b.onclick = () => { if (b.dataset.ware !== 'oven' && !inv[b.dataset.ware === 'pot' ? 'cooking_pot' : 'frying_pan'] && !sim.settings.infiniteItems) return toast(`${COOKWARE[b.dataset.ware].name}を持っていません`); sim.furniture.startCooking(e, b.dataset.ware); renderCook(); }); return; }
+  const foods = Object.keys(inv).filter((k) => ['food'].includes(ITEMS[k]?.cat) && !inv[k].spoiled && !k.startsWith('dish_'));
+  const ev = c.evaluate();
+  $('#cook-body').innerHTML = `<b>${COOKWARE[c.ware].name}</b>｜火力 <input type="range" id="cook-heat" min="0" max="100" value="${Math.round(c.power * 100)}"> ${c.ware === 'pot' ? `<label><input type="checkbox" id="cook-lid" ${c.lid ? 'checked' : ''}>蓋</label>` : ''}<br>` +
+    `${c.ware === 'pot' ? `湯 ${c.waterKg.toFixed(2)}kg ${c.waterT.toFixed(0)}℃${c.waterT >= 99.5 ? '（沸騰）' : ''}` : c.ware === 'pan' ? `鍋肌 ${c.panT.toFixed(0)}℃ 油${(c.oilKg * 1000).toFixed(0)}g` : `庫内 ${c.airT.toFixed(0)}℃`}｜湯気 ${c.steam.toFixed(2)}g/s｜香り ${c.aroma.toFixed(1)}｜経過 ${(c.t / 60).toFixed(0)}分<br>` +
+    c.items.map((x) => `・${ITEMS[x.id]?.name ?? x.id}（${CUTS[x.cut].name} ${Math.round(x.mass * 1000)}g）表面${x.Ts.toFixed(0)}℃ 中心${x.Tc.toFixed(0)}℃ 火通り${Math.round(Math.min(1, x.done) * 100)}% 焼き色${Math.round(x.brown * 100)}%${x.rise ? ` 膨らみ${Math.round(x.rise * 100)}%` : ''}${x.frozen > 0 ? ' 凍結' : ''}`).join('<br>') +
+    (ev ? `<br>見込み：<b>${ev.name}</b> 食感${Math.round(ev.texture * 100)} 味${Math.round(ev.taste * 100)}${ev.burnt ? '（焦げ）' : ''}` : '') +
+    `<hr>切り方 <select id="cook-cut">${Object.entries(CUTS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select> ` + foods.map((k) => `<button data-add="${k}">${ITEMS[k].name}×1を入れる</button>`).join('') +
+    `<br><button data-cook="water">水0.5L</button><button data-cook="oil">油10g</button><button data-cook="salt">塩2g</button><button data-cook="honey">はちみつ</button><button data-cook="vinegar">酢</button><button data-cook="yeast">酵母</button><button data-cook="garlic">香味(ニンニク)</button> <button data-cook="serve"><b>盛り付ける</b></button><button data-cook="close">閉じる</button>`;
+  $('#cook-heat').oninput = (ev2) => { c.power = +ev2.target.value / 100; };
+  const lid = $('#cook-lid'); if (lid) lid.onchange = () => { c.lid = lid.checked; };
+  document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { const id = b.dataset.add, cut = $('#cook-cut').value; if (cut !== 'whole' && !bestToolFor('cut_food')) return toast('切るには包丁が必要です'); c.add(id, ITEMS[id].mass, cut); c.items[c.items.length - 1].fresh = inv[id].fresh ?? 1; sim.removeItem(id, 1); if (cut !== 'whole') workSound('chop'); renderCook(); });
+  document.querySelectorAll('[data-cook]').forEach((b) => b.onclick = () => {
+    const k = b.dataset.cook;
+    if (k === 'water') { const g = sim.groundInfo(sim.player.x, sim.player.z); if (inv.bucket?.water > 0.5) { inv.bucket.water -= 0.5; sim.recalcWeight(); } else if (g.water < 0.05 && !sim.entities.nearest(sim.player.x, sim.player.z, 6, (x) => x.f?.kind === 'barrel' && x.f.liters > 0.5)) return toast('水がありません（バケツ・雨水タンク・水辺）'); c.addWater(0.5); }
+    else if (k === 'oil') { const o = ['sunflower_oil', 'olive_oil', 'butter'].find((x) => inv[x]); if (!o) return toast('油がありません'); c.addOil(0.01); if (Math.random() < 0.05) sim.removeItem(o, 1); }
+    else if (k === 'salt') { if (!inv.salt) return toast('塩がありません（岩塩を石臼で砕く）'); c.season('salt', 2); }
+    else if (k === 'honey') { if (!inv.honey) return toast('はちみつがありません'); c.season('sugar', 30); }
+    else if (k === 'vinegar') { if (!inv.vinegar) return toast('酢がありません'); c.season('vinegar', 15); }
+    else if (k === 'yeast') { if (!inv.yeast) return toast('酵母がありません'); sim.removeItem('yeast', 1); c.season('yeast', 5); }
+    else if (k === 'garlic') { if (!inv.crop_garlic) return toast('ニンニクがありません'); sim.removeItem('crop_garlic', 1); c.season('spice', 5); }
+    else if (k === 'serve') {
+      const r = c.evaluate(); if (!r) return toast('何も入っていません');
+      const fruit = c.items.find((x) => ITEMS[x.id]?.fruit)?.id;
+      let id = r.name === 'ジャム' && fruit && inv.jar ? `jam_${ITEMS[fruit].fruit}` : DISH_ID[r.name];
+      if (r.name === 'ジャム' && id.startsWith('jam_')) sim.removeItem('jar', 1);
+      if (!id) { toast('料理になりませんでした（材料を戻しました）'); for (const x of c.items) sim.addItem(x.id, 1); }
+      else { sim.addItem(id, 1, Math.min(...c.items.map((x) => x.fresh ?? 1))); const st = inv[id]; st.quality = r.quality; st.kcal = r.kcal; toast(`${ITEMS[id].name}が完成！ 食感${Math.round(r.texture * 100)}・味${Math.round(r.taste * 100)}${r.burnt ? '（少し焦げた）' : ''}・${Math.round(r.kcal)}kcal`); }
+      e._cook = null;
+    } else if (k === 'close') { $('#cook').classList.remove('open'); cookHost = null; return; }
+    renderCook();
+  });
+}
+function bestToolFor(job) { return Object.keys(sim.inventory).find((k) => ITEMS[k]?.jobs?.includes(job)); }
+
+// ---- 衣服パネル（第71章） ----
+function openWardrobe() { $('#ward').classList.toggle('open'); renderWardrobe(); }
+function renderWardrobe() {
+  const W = sim.wardrobe, inv = sim.inventory;
+  const worn = W.worn.map((w) => { const pr = garmentProps(w.type, w.fabric); return `<div>${FABRICS[w.fabric].name}の${GARMENTS[w.type].name}：${pr.clo.toFixed(2)}clo 濡れ${Math.round(w.wet / pr.absorbKg * 100)}% 汚れ${Math.round(w.dirt * 100)}% 摩耗${Math.round(w.wear * 100)}% <button data-off="${w.id}">脱ぐ</button><button data-wash="${w.id}">洗う</button><button data-mend="${w.id}">繕う</button></div>`; }).join('');
+  const have = Object.keys(inv).filter((k) => ITEMS[k]?.cat === 'clothing').map((k) => `<button data-on="${k}">${ITEMS[k].name}を着る</button>`).join('');
+  $('#ward-body').innerHTML = `合計断熱 <b>${W.clo().toFixed(2)}clo</b>・衣服の濡れ ${Math.round(W.wetness() * 100)}%・重さ ${W.mass().toFixed(2)}kg・外側の防水 ${Math.round(W.outerWaterproof() * 100)}%<hr>${worn || '何も着ていません'}<hr>${have || '着替えはありません（布を裁縫して作る）'}`;
+  document.querySelectorAll('[data-off]').forEach((b) => b.onclick = () => { const w = W.remove(+b.dataset.off); if (w) sim.addItem(w.item ?? `garment_${w.type}_${w.fabric}`, 1); renderWardrobe(); });
+  document.querySelectorAll('[data-on]').forEach((b) => b.onclick = () => { const it = ITEMS[b.dataset.on]; sim.removeItem(it.id, 1); const prev = W.worn.find((w) => GARMENTS[w.type].slot === GARMENTS[it.garment].slot && GARMENTS[w.type].layer === GARMENTS[it.garment].layer); if (prev) sim.addItem(prev.item ?? `garment_${prev.type}_${prev.fabric}`, 1); W.wear({ id: Date.now() % 1e9, type: it.garment, fabric: it.fabric, item: it.id }); renderWardrobe(); });
+  document.querySelectorAll('[data-wash]').forEach((b) => b.onclick = () => { const w = W.worn.find((x) => x.id === +b.dataset.wash); const tub = sim.entities.nearest(sim.player.x, sim.player.z, 4, (e) => e.f?.kind === 'washtub'); if (!tub && sim.groundInfo(sim.player.x, sim.player.z).water < 0.1) return toast('洗濯たらいか水辺が必要です'); washGarment(w, garmentProps(w.type, w.fabric)); sim.catchUp(1200); renderWardrobe(); toast('洗った（濡れているので干して乾かす）'); });
+  document.querySelectorAll('[data-mend]').forEach((b) => b.onclick = () => { const w = W.worn.find((x) => x.id === +b.dataset.mend); if (!sim.inventory.needle) return toast('裁縫針が必要です'); const fab = `fabric_${w.fabric}`; if (!sim.inventory[fab] && !sim.settings.infiniteItems) return toast(`${ITEMS[fab].name}が必要です`); if (sim.inventory[fab]) sim.removeItem(fab, 1); repairGarment(w); sim.catchUp(1800); renderWardrobe(); toast('繕った'); });
+}
+
+// ---- 睡眠（第72章） ----
+function sleepHoursUntilWake() { const now = sim.time.hour; let h = (sim.settings.wakeHour - now + 24) % 24; if (h < 1) h += 24; return Math.min(14, h); }
+
+// ---- カメラ（第88章） ----
+function toggleFreeCam() { if (view.freeCam) { view.freeCam = null; toast('自由カメラ終了'); } else { const p = sim.player; view.freeCam = { x: p.x, y: p.y + 1, z: p.z, yaw: p.yaw, pitch: p.pitch }; toast('自由カメラ：WASDで移動、Space/Cで上下'); } }
+function togglePhoto() { const on = document.body.classList.toggle('photo'); $('#photo').classList.toggle('open', on); sim.settings.depthOfField = on ? $('#ph-dof').checked : sim.settings.depthOfField; }
+
 // ===== 操作 =====
 const actions = {
-  dig() { const r = sim.dig(...frontPos(1.6)); toast(`掘削：${r.material} を入手${r.tool ? `（${ITEMS[r.tool].name}）` : '（素手・少量）'}`); view.updateTerrain(true); },
+  dig() { workSound('dig'); const r = sim.dig(...frontPos(1.6)); toast(`掘削：${r.material} を入手${r.tool ? `（${ITEMS[r.tool].name}）` : '（素手・少量）'}`); view.updateTerrain(true); },
   fill() { const r = sim.fill(...frontPos(1.6)); toast(r ? `${r.material}で埋め戻しました` : '埋める土がありません'); view.updateTerrain(true); },
   fell() {
-    const [x, z] = frontPos(1.5); const r = sim.fellNearest(x, z, sim.player.yaw);
+    const [x, z] = frontPos(1.5); workSound('chop'); const r = sim.fellNearest(x, z, sim.player.yaw);
     if (!r) return toast('近くに伐採できる植物がありません');
     if (r.needTool) return toast('木を伐るには斧が必要です（石・枝・植物繊維で石斧を製作）');
     toast(r.log ? `${SPECIES[r.plant.sp].name}を伐採（${r.minutes ?? 0}分）：受け口の方向へ倒れました（樹高${r.plant.h.toFixed(1)}m・年輪${r.log.rings}本・丸太${sim.entities.mass(r.entity).toFixed(0)}kg）` : `${SPECIES[r.plant.sp].name}を刈り取りました`);
@@ -337,9 +454,13 @@ const actions = {
   plant() { const r = sim.plantSeed(...frontPos(1.2), selectedSeed); toast(r ? `${ITEMS['seed_' + selectedSeed].name}を植えました（水分と温度が揃うと発芽）` : `${ITEMS['seed_' + selectedSeed].name}を持っていません`); },
   gather() { const r = sim.gather(...frontPos(1.5)); toast(r ? r.msg : '採取できる実・草・樹液がありません'); },
   eat() {
-    const id = Object.keys(sim.inventory).find((k) => ITEMS[k]?.cat === 'food');
-    if (!id) return toast('食べられる物がありません（木の実などを採取）');
-    sim.removeItem(id, 1); sim.body.eat(ITEMS[id]); toast(`${ITEMS[id].name}を食べました`);
+    const ids = Object.keys(sim.inventory).filter((k) => ['food', 'dish'].includes(ITEMS[k]?.cat));
+    const id = ids.find((k) => k.startsWith('dish_') && isUsable(sim.inventory[k])) ?? ids.find((k) => isUsable(sim.inventory[k]));
+    if (!id) return toast(ids.length ? '食べ物が傷んでいて食べられません（堆肥にできます）' : '食べられる物がありません（木の実などを採取）');
+    const st = sim.inventory[id], it = ITEMS[id];
+    const kcal = st.kcal ?? it.calories * 20, q = st.quality ?? 0.6;
+    sim.removeItem(id, 1); sim.body.eat({ calories: kcal / 20, water: it.water ?? 1, taste: (it.taste ?? 5) * (0.5 + q) }); sim.body.satisfaction = Math.min(100, sim.body.satisfaction + q * 10);
+    toast(`${it.name}を食べました（${Math.round(kcal)}kcal・鮮度${Math.round((st.fresh ?? 1) * 100)}%）`);
   },
   drink() {
     const g = sim.groundInfo(...frontPos(1.5)), g2 = sim.groundInfo(sim.player.x, sim.player.z);
@@ -348,11 +469,16 @@ const actions = {
     toast('近くに水がありません');
   },
   sleep() {
-    const g = sim.groundInfo(sim.player.x, sim.player.z), sun = sim.time.sunPosition();
-    const q = sim.body.constructor.sleepQuality({ bed: 0.15, roomTemp: g.airTemp, light: sun.altitude > 0 ? 1 : 0, noise: Math.min(1, sim.weather.windSpeed / 15 + sim.weather.precip) });
-    sim.catchUp(8 * 3600); sim.body.sleep(8, q); afterTimeSkip();
-    toast(`地面で8時間眠りました（睡眠の質 ${(q * 100).toFixed(0)}%。ベッドの方がよく眠れます）`);
+    const g = sim.groundInfo(sim.player.x, sim.player.z), sun = sim.time.sunPosition(), h = sleepHoursUntilWake();
+    const bag = !!sim.inventory.sleeping_bag;
+    const q = sim.body.constructor.sleepQuality({ bed: bag ? 0.45 : 0.15, roomTemp: g.airTemp + (bag ? 12 : 0), light: sun.altitude > 0 ? 1 : 0, noise: Math.min(1, sim.weather.windSpeed / 15 + sim.weather.precip) });
+    sim.player.sleepingBag = bag; sim.catchUp(h * 3600); sim.body.sleep(h, q); sim.player.sleepingBag = false; afterTimeSkip();
+    toast(`${bag ? '寝袋で' : '地面で'}${h.toFixed(1)}時間眠り、${sim.settings.wakeHour}時に起きました（睡眠の質 ${(q * 100).toFixed(0)}%）`);
   },
+  nap() { sim.catchUp(3600); sim.body.nap(1); afterTimeSkip(); toast('1時間昼寝をした'); },
+  wardrobe() { openWardrobe(); },
+  freeCam() { toggleFreeCam(); },
+  photo() { togglePhoto(); },
   wash() { const g = sim.groundInfo(sim.player.x, sim.player.z); if (g.water < 0.2) return toast('体を洗うには水辺に入ってください'); sim.body.wash(); toast('体を洗いました'); },
   view() { view.view = view.view === 'first' ? 'third' : 'first'; },
   save() { doSave(false); },
@@ -365,7 +491,7 @@ const actions = {
     const r = sim.structure.place(build.type, build.pos);
     res(r, (x) => x.part.state === 'built' ? `${PARTS[build.type].name}を設置${x.events?.length ? '：' + x.events.join('、') : ''}` : `${PARTS[build.type].name}の施工を開始（「作業」で工程を進める）`);
   },
-  work() { const p = targetPart(); if (!p) return toast('対象の部品がありません'); const r = sim.structure.work(p); res(r, (x) => `${x.step}を完了（${x.minutes}分）${x.done ? '：完成！' : ''}${x.events?.length ? '：' + x.events.join('、') : ''}`); afterTimeSkip(); },
+  work() { workSound('hammer'); const p = targetPart(); if (!p) return toast('対象の部品がありません'); const r = sim.structure.work(p); res(r, (x) => `${x.step}を完了（${x.minutes}分）${x.done ? '：完成！' : ''}${x.events?.length ? '：' + x.events.join('、') : ''}`); afterTimeSkip(); },
   removePart() { const p = targetPart(); if (!p) return toast('対象の部品がありません'); const ev = sim.structure.remove(p); toast(`${PARTS[p.type].name}を撤去（材料の約7割を回収）${ev.length ? '：' + ev.join('、') : ''}`); },
 };
 for (const k of ['insulate', 'waterproof', 'paint', 'interior', 'exterior', 'clean', 'repair']) actions['fin_' + k] = () => { const p = targetPart(); if (!p) return toast('対象の部品がありません'); res(sim.structure.finish(p, k), (x) => `施工完了（${x.minutes}分）`); };
@@ -389,7 +515,7 @@ function buildPartList() {
   $('#lv-label').textContent = `${build.lv + 1}階`;
 }
 
-const KEYMAP = { KeyL: 'callAnimals', KeyF: 'dig', KeyR: 'fill', KeyE: 'fell', KeyT: 'plant', KeyG: 'gather', KeyQ: 'eat', KeyX: 'drink', KeyZ: 'sleep', KeyB: 'wash', KeyV: 'view', KeyP: 'save', Escape: 'settings', Tab: 'build', KeyK: 'craft' };
+const KEYMAP = { KeyN: 'nap', KeyJ: 'wardrobe', KeyO: 'freeCam', KeyI: 'photo', KeyL: 'callAnimals', KeyF: 'dig', KeyR: 'fill', KeyE: 'fell', KeyT: 'plant', KeyG: 'gather', KeyQ: 'eat', KeyX: 'drink', KeyZ: 'sleep', KeyB: 'wash', KeyV: 'view', KeyP: 'save', Escape: 'settings', Tab: 'build', KeyK: 'craft' };
 const BUILD_KEYMAP = { KeyF: 'place', KeyE: 'work', KeyX: 'removePart' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
@@ -404,6 +530,12 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); actions[b.dataset.act](); }));
+$('#ph-focus').oninput = (e) => { view.focus = +e.target.value; };
+$('#ph-exp').oninput = (e) => { view.exposureComp = +e.target.value; };
+$('#ph-fov').oninput = (e) => { sim.settings.fov = +e.target.value; };
+$('#ph-dof').onchange = (e) => { sim.settings.depthOfField = e.target.checked; };
+$('#ph-blur').onchange = (e) => { sim.settings.motionBlur = e.target.checked; };
+$('#ph-shot').onclick = () => { view.captureNext = (blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wild-survival-${Date.now()}.png`; a.click(); toast('写真を保存しました'); }; };
 $('#lv-up').onclick = () => { build.lv = Math.min(3, build.lv + 1); buildPartList(); };
 $('#lv-down').onclick = () => { build.lv = Math.max(0, build.lv - 1); buildPartList(); };
 
@@ -411,7 +543,7 @@ function bindPointer(canvas) {
   canvas.addEventListener('click', () => { if (!matchMedia('(pointer: coarse)').matches) canvas.requestPointerLock?.(); });
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement !== canvas) return;
-    sim.player.yaw += e.movementX * 0.0025; sim.player.pitch = clamp(sim.player.pitch - e.movementY * 0.0025, -1.45, 1.45);
+    const t = view.freeCam ?? sim.player, k = 0.0025 * (sim.settings.mouseSensitivity ?? 1); t.yaw += e.movementX * k; t.pitch = clamp(t.pitch - e.movementY * k, -1.45, 1.45);
   });
   canvas.addEventListener('mousedown', (e) => { if (document.pointerLockElement === canvas && build.on && e.button === 0) actions.place(); });
   canvas.addEventListener('touchstart', (e) => {
@@ -424,7 +556,7 @@ function bindPointer(canvas) {
   canvas.addEventListener('touchmove', (e) => {
     for (const t of e.changedTouches) {
       if (t.identifier === touch.move.id) { touch.move.x = clamp((t.clientX - touch.move.ox) / 50, -1, 1); touch.move.y = clamp((t.clientY - touch.move.oy) / 50, -1, 1); touch.sprint = Math.hypot(t.clientX - touch.move.ox, t.clientY - touch.move.oy) > 90; }
-      if (t.identifier === touch.look.id) { sim.player.yaw += (t.clientX - touch.look.x) * 0.005; sim.player.pitch = clamp(sim.player.pitch - (t.clientY - touch.look.y) * 0.005, -1.45, 1.45); touch.look.x = t.clientX; touch.look.y = t.clientY; }
+      if (t.identifier === touch.look.id) { const tg = view.freeCam ?? sim.player, k = 0.005 * (sim.settings.mouseSensitivity ?? 1); tg.yaw += (t.clientX - touch.look.x) * k; tg.pitch = clamp(tg.pitch - (t.clientY - touch.look.y) * k, -1.45, 1.45); touch.look.x = t.clientX; touch.look.y = t.clientY; }
     }
     e.preventDefault();
   }, { passive: false });
@@ -433,7 +565,7 @@ function bindPointer(canvas) {
 }
 
 // ===== 設定（第97章・第99章） =====
-const TOGGLES = [['hunger', '空腹'], ['thirst', '水分'], ['bodyTemperature', '体温'], ['fatigue', '疲労'], ['sleep', '睡眠'], ['carryWeight', '重量'], ['durability', '耐久度'], ['foodSpoilage', '食料の腐敗'], ['timeFlow', '時間経過'], ['seasons', '季節変化'], ['realTimeClock', '現実時間と連動'], ['infiniteItems', '無限アイテム'], ['flight', '飛行（Space/C）'], ['freeBuild', '自由建築（材料・道具不要）'], ['directControl', '直接操作（蛇口・引き出しを段階的に操作）'], ['p2p', 'P2P通信'], ['cameraShake', '歩行時の揺れ']];
+const TOGGLES = [['hunger', '空腹'], ['thirst', '水分'], ['bodyTemperature', '体温'], ['fatigue', '疲労'], ['sleep', '睡眠'], ['carryWeight', '重量'], ['durability', '耐久度'], ['foodSpoilage', '食料の腐敗'], ['timeFlow', '時間経過'], ['seasons', '季節変化'], ['realTimeClock', '現実時間と連動'], ['infiniteItems', '無限アイテム'], ['flight', '飛行（Space/C）'], ['freeBuild', '自由建築（材料・道具不要）'], ['directControl', '直接操作（蛇口・引き出しを段階的に操作）'], ['p2p', 'P2P通信'], ['cameraShake', '歩行時の揺れ'], ['motionBlur', 'モーションブラー'], ['depthOfField', '被写界深度']];
 const DISASTERS = [['heavyRain', '大雨'], ['strongWind', '強風'], ['blizzard', '吹雪（屋根の大雪）'], ['sandstorm', '砂嵐'], ['flood', '洪水・増水'], ['avalanche', '雪崩'], ['landslide', '地滑り'], ['lightning', '落雷・倒木'], ['wildfire', '自然火災']];
 function buildSettings() {
   const s = sim.settings;
@@ -446,12 +578,15 @@ function buildSettings() {
   $('#set-timescale').value = s.timeScale; $('#set-timescale').onchange = (e) => { sim.settings.timeScale = clamp(+e.target.value, 1, 3600); };
   $('#set-fov').value = s.fov; $('#set-fov').oninput = (e) => { sim.settings.fov = +e.target.value; };
   $('#set-graphics').value = s.graphics; $('#set-graphics').onchange = (e) => { sim.settings.graphics = e.target.value; startRenderer(); };
+  $('#set-wake').value = s.wakeHour; $('#set-wake').onchange = (e) => { sim.settings.wakeHour = clamp(+e.target.value, 0, 23); };
+  $('#set-sens').value = s.mouseSensitivity ?? 1; $('#set-sens').oninput = (e) => { sim.settings.mouseSensitivity = +e.target.value; };
+  $('#new-style').innerHTML = Object.entries(LIFESTYLES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
   $('#set-seed').innerHTML = SPECIES.map((sp) => `<option value="${sp.id}" ${sp.id === selectedSeed ? 'selected' : ''}>${sp.name}</option>`).join('');
   $('#set-seed').onchange = (e) => { selectedSeed = e.target.value; };
   $('#btn-export').onclick = async () => { const blob = await exportCompressed(serialize(sim)); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wild-survival-${sim.seed}.wsg`; a.click(); };
   $('#btn-import').onclick = () => $('#file-import').click();
   $('#file-import').onchange = async (e) => { try { const text = await importCompressed(e.target.files[0]); sim = deserialize(text); startRenderer(); buildSettings(); toast('セーブデータを読み込みました'); } catch (err) { toast('読み込み失敗: ' + err.message); } };
-  $('#btn-new').onclick = () => { if (!confirm('新しいワールドを生成しますか？（現在のワールドはセーブ世代に残ります）')) return; doSave(false).then(() => { const seed = +($('#new-seed').value || (Math.random() * 1e9 | 0)); sim = new Simulation({ seed, settings: sim.settings }); startRenderer(); toast(`シード ${seed} で生成しました`); }); };
+  $('#btn-new').onclick = () => { if (!confirm('新しいワールドを生成しますか？（現在のワールドはセーブ世代に残ります）')) return; doSave(false).then(() => { const seed = +($('#new-seed').value || (Math.random() * 1e9 | 0)); sim = new Simulation({ seed, settings: sim.settings }); const ls = applyLifestyle(sim, $('#new-style').value); startRenderer(); toast(`シード ${seed} で生成しました${ls.given.length ? `（${LIFESTYLES[$('#new-style').value].name}：持ち物${ls.given.length}種${ls.skipped.length ? `、未実装の${ls.skipped.length}種は省略` : ''}）` : ''}`); }); };
   $('#btn-dup').onclick = async () => { await saves.duplicate('copy-' + Date.now()); toast('ワールドを複製しました'); };
   $('#seed-label').textContent = sim.seed;
 }

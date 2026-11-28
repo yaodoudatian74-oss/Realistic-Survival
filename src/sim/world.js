@@ -8,7 +8,7 @@ export const BIOMES = ['森', '砂漠', '氷山', '平原'];
 export const BIOME = { FOREST: 0, DESERT: 1, ICE: 2, PLAINS: 3 };
 export const SOIL = { HUMUS: 0, LOAM: 1, CLAY: 2, SAND: 3, GRAVEL: 4, ROCK: 5 };
 export const SOIL_NAMES = ['腐葉土', 'ローム', '粘土', '砂', '砂利', '岩盤'];
-export const ORES = ['なし', '鉄鉱石', '銅鉱石', '石炭', '石英'];
+export const ORES = ['なし', '鉄鉱石', '銅鉱石', '石炭', '石英', '岩塩'];
 // 土質パラメータ：透水性(m/s相当係数)、柔らかさ（足跡の深さ）、保水力
 export const SOIL_PROPS = [
   { perm: 0.60, soft: 0.8, retention: 0.8, material: 'soil' },
@@ -88,6 +88,7 @@ export function generateWorld(seed) {
       if (oreN > 0.62) {
         w.ore[i] = 1 + Math.floor(valueNoise(nx * 5, ny * 5, s + 808) * 4) % 4;
         w.oreDepth[i] = 2 + valueNoise(nx * 13, ny * 13, s + 909) * 6;
+        if (best === BIOME.DESERT && valueNoise(nx * 9, ny * 9, s + 1212) > 0.45) w.ore[i] = 5; // 砂漠の岩塩層
       }
       w.groundwater[i] = 2 + (1 - wet) * 12;
       w.cave[i] = ridged(nx * 7, ny * 7, s + 1111, 3) > 0.7 ? 1 : 0;

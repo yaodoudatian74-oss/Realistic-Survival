@@ -3,6 +3,7 @@
 import { MATERIALS } from './materials.js';
 import { CROPS, FRUIT_TREES } from './farming.js';
 import { FISH } from './fishing.js';
+import { FABRICS, GARMENTS, garmentProps } from './clothing.js';
 
 // d(id, name, category, material, size[m:x,y,z], shape, opts)
 const DEFS = [];
@@ -135,6 +136,57 @@ F('beehive', '巣箱', 'wood_pine', [0.5, 0.6, 0.5], 20, { kind: 'beehive', desc
 F('aquarium', '水槽', 'glass', [1.2, 0.6, 0.45], 40, { kind: 'aquarium', desc: '240L・魚20kgまで。水温は室温に従う', use: '釣った魚を飼う' });
 F('hydro_bed', '水耕栽培槽', 'wood_pine', [2, 0.8, 1], 40, { kind: 'hydro_bed', desc: '培養液で土を使わず栽培（温室・室内向け）', use: '苗を植える・培養液を補充' });
 F('drying_rack', '干し台', 'wood_pine', [1.5, 1.2, 0.5], 12, { kind: 'drying_rack', desc: '干し草・果物・衣類を干す。日射と風で乾く', use: '干す' });
+
+// ---- 第68〜73章：料理・保存・衣服・睡眠・道具 ----
+const P = (id, name, cat, mat, size, o) => d(id, name, cat, mat, size, o.shape ?? 'cyl', o);
+P('rock_salt', '岩塩', 'raw', 'stone', [0.1, 0.08, 0.08], { shape: 'box', massOverride: 1.6, stack: 20, desc: '砂漠の地下で採れる塩の結晶', obtain: '砂漠の岩盤層を掘る', process: '砕いて食塩に', anim: 'dig', sound: 'stone' });
+P('salt', '食塩', 'seasoning', 'stone', [0.06, 0.1, 0.06], { massOverride: 0.5, stack: 20, desc: '500g。料理の味付け・塩漬け保存', obtain: '岩塩を砕く', use: '味付け・保存', anim: 'pour', sound: 'grain' });
+P('vinegar', '酢', 'seasoning', 'water', [0.07, 0.2, 0.07], { massOverride: 0.5, stack: 20, desc: '果汁を酢酸発酵させたもの。ピクルスに使う', obtain: '果汁を発酵', anim: 'pour', sound: 'liquid' });
+P('yeast', '天然酵母', 'seasoning', 'food', [0.06, 0.08, 0.06], { massOverride: 0.1, stack: 20, perishDays: 14, desc: '果実から起こした酵母。パン生地を膨らませる', obtain: '果実と水で培養', anim: 'pour', sound: 'soft' });
+P('sunflower_oil', 'ひまわり油', 'seasoning', 'resin', [0.07, 0.22, 0.07], { massOverride: 0.46, stack: 20, comp: { water: 0, starch: 0, protein: 0, sugar: 0, fat: 1, dens: 920 }, desc: '500mL。炒め物・揚げ物', obtain: 'ヒマワリの種を搾る', anim: 'pour', sound: 'liquid' });
+P('olive_oil', 'オリーブ油', 'seasoning', 'resin', [0.07, 0.22, 0.07], { massOverride: 0.455, stack: 20, comp: { water: 0, starch: 0, protein: 0, sugar: 0, fat: 1, dens: 910 }, flavor: 'olive', desc: '500mL。香りが良い', obtain: 'オリーブの実を搾る', anim: 'pour', sound: 'liquid' });
+for (const [id, n, src, kcal] of [['flour_wheat', '小麦粉', 'wheat', 3640], ['cornmeal', 'コーンミール', 'corn', 3700], ['rice_flour', '米粉', 'rice', 3660], ['soy_flour', 'きな粉', 'soybean', 4500]]) P(id, n, 'food', 'food', [0.12, 0.2, 0.08], { shape: 'box', massOverride: 1, stack: 20, comp: { water: 0.12, starch: 0.7, protein: 0.1, sugar: 0.01, fat: 0.02, dens: 600 }, grain: src, calories: Math.round(kcal / 20), perishDays: 240, desc: `${n}1kg`, obtain: '石臼でひく', use: 'パン・パンケーキ・料理', store: '密閉・乾燥', anim: 'pour', sound: 'grain' });
+for (const [id, n, kcal, days, o] of [['butter', 'バター', 7170, 60, { fat: 0.81 }], ['cheese', 'チーズ', 4000, 120, { fat: 0.33 }], ['yogurt', 'ヨーグルト', 610, 14, { fat: 0.033 }], ['cream', '生クリーム', 3400, 5, { fat: 0.35 }], ['smoked_cheese', '燻製チーズ', 4100, 200, { fat: 0.34, preserve: 'smoked' }]]) P(id, n, 'food', 'food', [0.1, 0.06, 0.1], { shape: 'box', massOverride: 0.25, stack: 20, calories: Math.round(kcal * 0.25 / 20), taste: 10, perishDays: days, ...o, desc: `${n}250g`, obtain: '牛乳・ヤギ乳から加工', use: '食べる・料理', store: '保冷箱', anim: 'eat', sound: 'soft' });
+const DRY = []; // 干し台で乾燥 → 乾物
+for (const t of FRUIT_TREES) {
+  P(`dried_${t.id}`, `干し${t.name}`, 'food', 'food', [0.05, 0.05, 0.02], { shape: 'box', massOverride: 0.05, stack: 50, fruit: t.id, preserve: 'dried', calories: Math.round(FKCAL[t.id] * 4 * 0.05 / 20), taste: 8, perishDays: 300, desc: `${t.name}を干した保存食（水分約20%）`, obtain: '干し台で乾燥', use: '食べる', store: '乾燥した密閉容器', anim: 'eat', sound: 'soft' }); DRY.push([`fruit_${t.id}`, `dried_${t.id}`]);
+  P(`jam_${t.id}`, `${t.name}ジャム`, 'food', 'food', [0.08, 0.1, 0.08], { massOverride: 0.3, stack: 20, fruit: t.id, preserve: 'canned', calories: Math.round(2500 * 0.3 / 20), taste: 11, perishDays: 365, desc: `糖度60%以上に煮詰めた${t.name}のジャム（瓶詰め）`, obtain: '果実をはちみつと煮詰める', use: '食べる', store: '開封後は保冷', anim: 'eat', sound: 'soft' });
+  P(`juice_${t.id}`, `${t.name}ジュース`, 'food', 'water', [0.07, 0.2, 0.07], { massOverride: 0.5, stack: 20, fruit: t.id, calories: Math.round(FKCAL[t.id] * 0.5 / 20 * 0.9), water: 15, taste: 9, perishDays: 4, desc: `${t.name}を搾った果汁500mL`, obtain: '果実を搾る', process: '発酵させて酢に', use: '飲む', store: '保冷箱', anim: 'drink', sound: 'liquid' });
+}
+const VEG = CROPS.filter((c) => !c.fiber && !['wheat', 'rice', 'corn', 'soybean', 'sunflower'].includes(c.id));
+for (const c of VEG) {
+  P(`pickled_${c.id}`, `${c.name}の酢漬け`, 'food', 'food', [0.08, 0.12, 0.08], { massOverride: 0.4, stack: 20, crop: c.id, preserve: 'pickled', calories: Math.round(KCAL[c.id] * 0.4 / 20), taste: 7, perishDays: 400, desc: `${c.name}を酢と塩で漬けた瓶詰め`, obtain: '酢・塩・瓶で漬ける', use: '食べる', store: '冷暗所', anim: 'eat', sound: 'crunch' });
+  P(`canned_${c.id}`, `${c.name}の缶詰`, 'food', 'iron', [0.075, 0.11, 0.075], { massOverride: 0.45, stack: 20, crop: c.id, preserve: 'canned', calories: Math.round(KCAL[c.id] * 0.4 / 20), taste: 5, perishDays: 1500, desc: `${c.name}を加熱殺菌して密封した缶詰`, obtain: '缶に詰めて煮沸', use: '食べる', store: '常温', anim: 'eat', sound: 'metal' });
+}
+// 料理（第68章：調理の結果で名前と品質・カロリーが決まる。数値は1皿ごとに記録）
+const DISHES = { salad: 'サラダ', bread: 'パン', pancake: 'パンケーキ', rice_cooked: 'ご飯', porridge: 'おかゆ', fried_egg: '目玉焼き', omelette: '野菜オムレツ', boiled_egg: 'ゆで卵', veg_soup: '野菜スープ', potage: 'カボチャのポタージュ', nimono: '煮物', steamed: '蒸し煮', stir_fry: '野菜炒め', saute: 'ソテー', yaki_imo: '焼き芋', oven_bake: 'オーブン焼き' };
+const DISH_DATA = { salad: [150, 0.25], bread: [530, 0.2], pancake: [450, 0.2], rice_cooked: [250, 0.15], porridge: [180, 0.3], fried_egg: [180, 0.1], omelette: [260, 0.2], boiled_egg: [80, 0.06], veg_soup: [120, 0.35], potage: [200, 0.3], nimono: [180, 0.3], steamed: [140, 0.3], stir_fry: [220, 0.3], saute: [200, 0.25], yaki_imo: [260, 0.2], oven_bake: [300, 0.3] };
+for (const [k, n] of Object.entries(DISHES)) P(`dish_${k}`, n, 'dish', 'food', [0.22, 0.05, 0.22], { shape: 'box', massOverride: DISH_DATA[k][1], stack: 10, dish: k, calories: Math.round(DISH_DATA[k][0] / 20), taste: 12, perishDays: 2, desc: `手作りの${n}。食感と味は調理の仕方で変わる`, obtain: '料理する', use: '食べる', store: '保冷箱', anim: 'eat', sound: 'soft' });
+export const DISH_ID = Object.fromEntries(Object.entries(DISHES).map(([k, n]) => [n, `dish_${k}`]));
+export const DRIED_MAP = Object.fromEntries(DRY);
+P('jar', 'ガラス瓶', 'container', 'glass', [0.08, 0.12, 0.08], { massOverride: 0.25, stack: 20, desc: '密閉できる瓶。酢漬け・ジャムに', obtain: '炉でガラスから製作', anim: 'pick', sound: 'glass' });
+P('tin_can', '空き缶（ブリキ）', 'container', 'iron', [0.075, 0.11, 0.075], { massOverride: 0.06, stack: 50, desc: '缶詰用。鉄板から作る', obtain: '鉄板を加工', anim: 'pick', sound: 'metal' });
+T('kitchen_knife', '包丁', 'iron', [0.3, 0.04, 0.01], 0.15, { dur: 2000, speed: 1, sharp: 1, jobs: ['cut_food'], desc: '食材を切る（調理専用）', obtain: '鉄から製作', anim: 'cut', sound: 'knife' });
+P('cooking_pot', '鍋', 'cookware', 'iron', [0.24, 0.14, 0.24], { massOverride: 1.6, stack: 1, ware: 'pot', desc: '煮る・ゆでる・炊く', obtain: '鉄板から製作', anim: 'carry', sound: 'metal' });
+P('frying_pan', 'フライパン', 'cookware', 'iron', [0.26, 0.05, 0.26], { massOverride: 1.2, stack: 1, ware: 'pan', desc: '焼く・炒める', obtain: '鉄から製作', anim: 'carry', sound: 'metal' });
+// 布地（第71章）と衣服（種類×生地：実際の性能が異なる組み合わせのみ）
+for (const [f, src] of Object.entries({ cotton: 'crop_cotton', linen: 'crop_flax', wool: 'wool_sheep', alpaca: 'wool_alpaca', felt: 'wool_sheep', canvas: 'crop_cotton', waxed: 'fabric_canvas' })) {
+  const fb = FABRICS[f];
+  P(`fabric_${f}`, `${fb.name}の布`, 'fabric', 'cloth', [1, fb.mm / 1000, 1], { shape: 'cloth', massOverride: fb.gsm / 1000, stack: 50, gsm: fb.gsm, desc: `1m²・${fb.gsm}g/m²・厚さ${fb.mm}mm・透湿${Math.round(fb.breath * 100)}%・防水${Math.round(fb.waterproof * 100)}%`, obtain: `${src}から紡いで織る`, use: '衣服を縫う', repair: '—', anim: 'carry', sound: 'cloth' });
+}
+for (const [g, G] of Object.entries(GARMENTS)) for (const f of G.fabrics) {
+  const pr = garmentProps(g, f);
+  P(`garment_${g}_${f}`, `${FABRICS[f].name}の${G.name}`, 'clothing', 'cloth', [0.5, 0.05, Math.max(0.1, G.area / 2)], { shape: 'cloth', massOverride: +pr.mass.toFixed(3), stack: 5, garment: g, fabric: f, clo: +pr.clo.toFixed(3), desc: `断熱${pr.clo.toFixed(2)}clo・透湿${Math.round(pr.breath * 100)}%・防水${Math.round(pr.waterproof * 100)}%・${Math.round(pr.mass * 1000)}g`, obtain: '布を裁縫', use: '着る（重ね着可能）', store: 'たんす', repair: '裁縫針と布で修繕', anim: 'wear', sound: 'cloth' });
+}
+P('sleeping_bag', '寝袋', 'camp', 'cloth', [0.3, 0.3, 0.5], { massOverride: 1.8, stack: 1, clo: 4, desc: '快適温度5℃。キャンプでの睡眠の質が上がる', obtain: '布と断熱材から製作', use: '地面・テントで眠る', anim: 'carry', sound: 'cloth' });
+F('tent', 'テント', 'cloth', [2.2, 1.3, 2.2], 4.5, { kind: 'tent', desc: '2人用。雨風を防ぎ、中は外より少し暖かい', use: '中で眠る' });
+F('hammock', 'ハンモック', 'cloth', [2.8, 0.2, 1.2], 1.5, { kind: 'hammock', desc: '木や柱の間に張る。ロープのたるみで体を支える', use: '眠る・休む' });
+F('campfire', 'たき火', 'stone', [1, 0.4, 1], 30, { kind: 'campfire', desc: '約5kWの調理・暖房。薪を消費', use: '火を入れる・料理', sound: 'stone' });
+F('kitchen_stove', '料理用薪ストーブ', 'iron', [0.9, 0.85, 0.6], 120, { kind: 'kitchen_stove', desc: '天板で煮る・焼く、オーブン付き（最高300℃）', use: '料理', sound: 'metal' });
+F('quern', '石臼', 'stone', [0.5, 0.3, 0.5], 40, { kind: 'quern', desc: '穀物をひいて粉にする（手回し）', use: '粉をひく', sound: 'stone' });
+F('churn', 'バター撹拌器', 'wood_oak', [0.35, 0.8, 0.35], 8, { kind: 'churn', desc: '生クリームを撹拌してバターにする', use: '撹拌', sound: 'wood' });
+F('smoker', '燻製器', 'iron', [0.5, 1, 0.5], 25, { kind: 'smoker', desc: 'チーズなどを燻して保存性を高める', use: '燻製', sound: 'metal' });
+F('wardrobe', '洋服だんす', 'wood_oak', [1.2, 2, 0.6], 70, { kind: 'drawers', desc: '衣類を収納', use: '開閉して収納' });
 
 export const ITEMS = Object.fromEntries(DEFS.map((x) => {
   const m = MATERIALS[x.material];

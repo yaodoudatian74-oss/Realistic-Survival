@@ -87,6 +87,20 @@ async function serveFiles(ctx) {
       console.log('farm:', JSON.stringify(farm));
       await page.waitForTimeout(3000);
       await page.screenshot({ path: `${out}/screenshot-pc-farm.png` });
+      // フェーズ4：三人称のキャラクター・たき火で料理
+      const cook = await page.evaluate(() => {
+        const w = window.__wsg, s = w.sim, p = s.player;
+        p.x -= 3; p.y = s.heightAt(p.x, p.z) + 1.65; p.yaw = Math.PI / 2; p.pitch = -0.15;
+        const fire = s.furniture.place('campfire').entity; fire.f.fuelKg = 10; s.furniture.light(fire);
+        const c = s.furniture.startCooking(fire, 'pot'); c.addWater(1); c.power = 1; c.add('crop_potato', 0.15, 'small');
+        for (let k = 0; k < 120; k++) s.step(0.1, {});
+        return { waterT: c.waterT, done: c.items[0].done, clo: s.wardrobe.clo(), items: Object.keys(window.__wsg.sim.inventory).length };
+      });
+      console.log('cook:', JSON.stringify(cook));
+      await page.keyboard.press('KeyV');
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: `${out}/screenshot-pc-avatar.png` });
+      await page.keyboard.press('KeyV');
       const fps = await page.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else r(n / 3); }; requestAnimationFrame(f); }));
       console.log('fps(swiftshader):', fps.toFixed(1));
       await page.evaluate(() => { const s = window.__wsg.sim; s.time.t += 86400 * 84 + 3600 * 10; s.weather.cloudCover = 0.95; s.weather.precip = 0.9; s.weather.pressure = 985; s.refreshAirTemp(); });

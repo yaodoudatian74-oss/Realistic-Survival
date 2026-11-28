@@ -30,9 +30,10 @@ export const PARTS = {
   roof_thatch: { kind: 'roof', name: 'かやぶき屋根', mat: 'fiber', t: 0.3, density: 120, recipe: { thatch: 12, rope: 1 }, fasteners: 0, ties: 8, waterproof: 0.8 },
   roof_metal:  { kind: 'roof', name: '鉄板屋根（母屋付き）', mat: 'iron', t: 0.002, purlin: true, recipe: { iron_sheet: 2, beam_pine: 1 }, fasteners: 30, fastener: 'screw', waterproof: 1 },
   roof_glass:  { kind: 'roof', name: 'ガラス屋根（温室）', mat: 'glass', t: 0.008, purlin: true, recipe: { glass_pane: 4, beam_pine: 1 }, fasteners: 20, fastener: 'screw', waterproof: 1, glass: 4 },
+  ladder:      { kind: 'ladder', name: 'はしご（上階へ）', mat: 'wood_pine', b: 0.06, h: 0.06, recipe: { beam_pine: 1 }, fasteners: 8 },
   brace:       { kind: 'brace', name: '筋交い', mat: 'wood_pine', b: 0.1, h: 0.2, recipe: { beam_pine: 1 }, fasteners: 16, racking: 6 },
 };
-const RANK = { roof: 9, beam: 8, wall: 6, post: 6, brace: 6, floor: 3, found: 0 };
+const RANK = { roof: 9, beam: 8, wall: 6, post: 6, brace: 6, ladder: 5, floor: 3, found: 0 };
 export const STEP_INFO = {
   survey: { name: '測量', job: 'survey', time: 600 }, level: { name: '整地', job: 'level', time: 1800 },
   transport: { name: '材料運搬', job: null, time: 300 }, foundation: { name: '基礎工事', job: null, time: 3600 },
@@ -42,7 +43,7 @@ export const STEP_INFO = {
 };
 
 // 部品の位置キー
-const LETTER = { found: 'F', floor: 'L', post: 'P', beam: 'B', wall: 'W', brace: 'X', roof: 'R' };
+const LETTER = { found: 'F', floor: 'L', post: 'P', beam: 'B', wall: 'W', brace: 'X', roof: 'R', ladder: 'H' };
 export const keyOf = (p) => p.kind === 'post' ? `P:${p.vx},${p.vz},${p.lv}` : ['wall', 'beam', 'brace'].includes(p.kind) ? `${LETTER[p.kind]}:${p.cx},${p.cz},${p.lv},${p.side}` : `${LETTER[p.kind]}:${p.cx},${p.cz},${p.lv}`;
 
 export class StructureSystem {
@@ -118,6 +119,7 @@ export class StructureSystem {
         for (const [vx, vz] of this.edgeVerts(p)) add(`P:${vx},${vz},${p.lv}`);
         break;
       }
+      case 'ladder': add(`L:${p.cx},${p.cz},${p.lv}`); add(`F:${p.cx},${p.cz},0`); if (!out.length) out.push('ground'); break;
       case 'floor':
         if (p.lv === 0) { add(`F:${p.cx},${p.cz},0`); if (!out.length) out.push('ground'); }
         else for (const k of this.cellEdges(p.cx, p.cz, p.lv - 1)) { add(k); add(k.replace('W:', 'B:')); }
@@ -137,6 +139,7 @@ export class StructureSystem {
       case 'found': v = s.dims[0] * s.dims[1] * s.dims[2]; break;
       case 'post': v = s.sec * s.sec * STORY; break;
       case 'beam': case 'brace': v = s.b * s.h * CELL * (s.kind === 'brace' ? 1.8 : 1); break;
+      case 'ladder': v = s.b * s.h * STORY * 4; break;
       case 'floor': case 'roof': v = CELL * CELL * s.t + (s.purlin ? 0.1 * 0.2 * CELL : 0); break;
       case 'wall': v = CELL * STORY * s.t + (s.frame ? s.frame * 0.1 * 0.2 * STORY : 0); break;
     }
@@ -165,6 +168,7 @@ export class StructureSystem {
         const crush = fs * 0.45 * A, euler = Math.PI ** 2 * E * I / (STORY ** 2) * f / SF;
         return euler < crush ? { cap: euler, mode: '座屈' } : { cap: crush, mode: '圧縮' };
       }
+      case 'ladder': return { cap: 5000 * f, mode: '圧縮' };
       case 'beam': case 'brace': {
         const S = s.b * s.h ** 2 / 6, I = s.b * s.h ** 3 / 12, L = CELL;
         const cap = fs * S * 8 / L; // M = WL/8 ≤ fS

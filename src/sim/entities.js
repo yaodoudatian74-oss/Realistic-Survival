@@ -106,7 +106,7 @@ export class EntitySystem {
       A.sleep = B.sleep = false;
     }
   }
-  onImpact(e, speed) { e.wear = Math.min(1, e.wear + speed * 0.002 / Math.max(0.1, MATERIALS[this.material(e)].durability)); }
+  onImpact(e, speed) { (this.impacts ??= []).push({ x: e.x, y: e.y, z: e.z, material: this.material(e), mass: this.mass(e), speed }); if (this.impacts.length > 20) this.impacts.shift(); e.wear = Math.min(1, e.wear + speed * 0.002 / Math.max(0.1, MATERIALS[this.material(e)].durability)); }
   wake() { this._wake = true; for (const e of this.list) e.sleep = false; }
 
   // ---- プレイヤー操作 ----

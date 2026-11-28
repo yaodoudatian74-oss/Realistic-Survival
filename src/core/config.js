@@ -47,7 +47,11 @@ export function defaultSettings(level = 5) {
     cameraShake: true,           // 第88章：画面酔い対策でOFF可能
     motionBlur: false,
     fov: 70,
-    directControl: false,        // 第91章：直接操作（ON）と簡単操作（OFF）の切り替え
+    directControl: false,
+    wakeHour: 6,                 // 第72章：起床時間
+    mouseSensitivity: 1,         // 第88章：カメラ感度
+    depthOfField: false,
+    photoMode: false,        // 第91章：直接操作（ON）と簡単操作（OFF）の切り替え
   };
 }
 

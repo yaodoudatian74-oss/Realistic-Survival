@@ -1,5 +1,6 @@
 // 第54章：精錬・加工 / 第58章：木材切断・部品加工 / 第73章：道具の摩耗
 import { ITEMS } from './items.js';
+import { GARMENTS, garmentProps } from './clothing.js';
 
 // station: null=手作業, 'workbench'=作業台, 'furnace'=炉（heat=必要温度℃）
 const R = [];
@@ -50,6 +51,37 @@ r('hay', ['hay', 1], { fiber: 6 }, { time: 600 });
 r('compost', ['compost', 2], { humus: 1, fiber: 6 }, { time: 1200 });
 r('feed', ['feed', 2], { crop_wheat: 2, crop_corn: 1 }, { station: 'workbench', time: 900 });
 r('lime', ['lime', 2], { stone: 2 }, { station: 'furnace', heat: 850, time: 3600 });
+// 料理・保存・衣服（第68〜72章）
+r('salt', ['salt', 2], { rock_salt: 1 }, { station: 'quern', time: 900 });
+r('jar', ['jar', 2], { sand: 1, quartz: 1 }, { station: 'furnace', heat: 1100, time: 2400 });
+r('tin_can', ['tin_can', 8], { iron_sheet: 1 }, { station: 'workbench', tool: 'nail', time: 1800 });
+r('kitchen_knife', ['kitchen_knife', 1], { iron_ingot: 1, branch: 1 }, { station: 'workbench', tool: 'nail', time: 1500 });
+r('cooking_pot', ['cooking_pot', 1], { iron_sheet: 1 }, { station: 'workbench', tool: 'nail', time: 2400 });
+r('frying_pan', ['frying_pan', 1], { iron_ingot: 1, branch: 1 }, { station: 'workbench', tool: 'nail', time: 2400 });
+for (const [id, inp, t, st] of [['campfire', { stone: 8 }, 600, null], ['kitchen_stove', { iron_sheet: 3, iron_ingot: 3, brick: 30 }, 7200, 'workbench'], ['quern', { stone_block: 4 }, 3600, 'workbench'], ['churn', { plank_oak: 3, nail: 20 }, 2400, 'workbench'], ['smoker', { iron_sheet: 2 }, 2400, 'workbench'], ['wardrobe', { plank_oak: 10, hinge: 2, nail: 60 }, 7200, 'workbench'], ['tent', { fabric_canvas: 8, rope: 2, branch: 6 }, 3600, null], ['hammock', { fabric_canvas: 3, rope: 2 }, 2400, null], ['sleeping_bag', { fabric_cotton: 4, insulation: 2 }, 3600, null]]) r(id, [id, 1], inp, { station: st, tool: st === 'workbench' ? 'nail' : (id === 'sleeping_bag' ? 'sew' : null), time: t });
+for (const [g, src] of [['flour_wheat', 'crop_wheat'], ['cornmeal', 'crop_corn'], ['rice_flour', 'crop_rice'], ['soy_flour', 'crop_soybean']]) r(g, [g, 1], { [src]: 3 }, { station: 'quern', time: 2400 });
+r('sunflower_oil', ['sunflower_oil', 1], { crop_sunflower: 6 }, { station: 'quern', time: 3600 });
+r('olive_oil', ['olive_oil', 1], { fruit_olive: 12 }, { station: 'quern', time: 3600 });
+r('yeast', ['yeast', 1], { fruit_grape: 2 }, { time: 86400 * 3 });
+r('cream', ['cream', 1], { milk_cow: 4 }, { time: 43200 });
+r('butter', ['butter', 1], { cream: 2 }, { station: 'churn', time: 1800 });
+r('cheese', ['cheese', 1], { milk_cow: 4, vinegar: 1 }, { station: 'kitchen_stove', time: 5400 });
+r('yogurt', ['yogurt', 2], { milk_cow: 1, yogurt: 1 }, { time: 28800 });
+r('yogurt_start', ['yogurt', 1], { milk_goat: 1 }, { time: 43200 });
+r('smoked_cheese', ['smoked_cheese', 1], { cheese: 1, firewood: 2 }, { station: 'smoker', time: 21600 });
+for (const t of ['apple', 'pear', 'peach', 'cherry', 'plum', 'citrus', 'lemon', 'grape', 'fig', 'persimmon', 'olive', 'blueberry', 'kiwi', 'chestnut', 'walnut']) {
+  r(`juice_${t}`, [`juice_${t}`, 1], { [`fruit_${t}`]: 3 }, { tool: 'cut_food', time: 600 });
+  r(`jam_${t}`, [`jam_${t}`, 1], { [`fruit_${t}`]: 6, honey: 1, jar: 1 }, { station: 'kitchen_stove', time: 3600 });
+}
+r('vinegar', ['vinegar', 1], { juice_apple: 2 }, { time: 86400 * 14 });
+r('vinegar_grape', ['vinegar', 1], { juice_grape: 2 }, { time: 86400 * 14 });
+for (const c of ['potato', 'sweet_potato', 'tomato', 'eggplant', 'pepper', 'cabbage', 'lettuce', 'spinach', 'carrot', 'radish', 'onion', 'garlic', 'pea', 'pumpkin', 'cucumber', 'watermelon', 'strawberry']) {
+  r(`pickled_${c}`, [`pickled_${c}`, 1], { [`crop_${c}`]: 2, vinegar: 1, salt: 1, jar: 1 }, { tool: 'cut_food', time: 86400 * 3 });
+  r(`canned_${c}`, [`canned_${c}`, 1], { [`crop_${c}`]: 2, tin_can: 1 }, { station: 'kitchen_stove', time: 5400 });
+}
+// 布：紡いで織る（作業台＝機織り）
+for (const [f, inp] of [['cotton', { crop_cotton: 6 }], ['linen', { crop_flax: 4 }], ['wool', { wool_sheep: 1 }], ['alpaca', { wool_alpaca: 1 }], ['felt', { wool_sheep: 2 }], ['canvas', { crop_cotton: 12 }], ['waxed', { fabric_canvas: 1, resin: 2 }]]) r(`fabric_${f}`, [`fabric_${f}`, 1], inp, { station: 'workbench', time: 5400 });
+for (const [g, G] of Object.entries(GARMENTS)) for (const f of G.fabrics) r(`garment_${g}_${f}`, [`garment_${g}_${f}`, 1], { [`fabric_${f}`]: Math.max(1, Math.ceil(G.area * (g === 'coat' || g === 'jacket' ? 2 : 1) * 1.2)) }, { tool: 'sew', time: Math.round(1800 + G.area * 3600) });
 export const RECIPES = Object.fromEntries(R.map((x) => [x.id, x]));
 
 // 道具の選択：その作業ができる道具のうち最も速いもの。なければ null

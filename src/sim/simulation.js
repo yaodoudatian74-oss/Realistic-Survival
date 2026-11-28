@@ -18,9 +18,11 @@ import { RECIPES, bestTool, wearTool, sawYield } from './crafting.js';
 import { FarmSystem } from './farming.js';
 import { AnimalSystem } from './animals.js';
 import { FishingSystem } from './fishing.js';
+import { Wardrobe } from './clothing.js';
+import { ageFood, isUsable } from './food.js';
 
 const SOIL_ITEM = ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'];
-const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz'];
+const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt'];
 const FRUIT = { oak: 'nut', birch: 'nut', pine: 'nut', palm: 'date', cactus: 'cactus_fruit' };
 
 export class Simulation {
@@ -47,6 +49,8 @@ export class Simulation {
     this.farm = new FarmSystem(this);
     this.animals = new AnimalSystem(this);
     this.fishing = new FishingSystem(this);
+    this.wardrobe = new Wardrobe();
+    let gid = 1; for (const [type, fabric] of [['undershirt', 'cotton'], ['shirt', 'cotton'], ['pants', 'canvas'], ['socks', 'wool'], ['boots', 'felt']]) this.wardrobe.wear({ id: gid++, type, fabric, item: `garment_${type}_${fabric}` });
     this._indoorVersion = -1;
     this.changes = { dug: 0, filled: 0, felled: 0, planted: 0 };
     this.lastPlantRebuild = 0;
@@ -153,11 +157,19 @@ export class Simulation {
     const rs = room ? this.indoor.state.get(room.id) : null;
     const seat = this.player.sitting ? this.entities.byId(this.player.sitting) : null;
     this.recalcWeight();
+    // 衣服（第71章）：重ね着の断熱・雨/汗の濡れ・汚れ → 体温と快適度へ
+    const tent = this.entities.nearest(this.player.x, this.player.z, 1.4, (e) => e.f?.kind === 'tent');
+    this.wardrobe.step(dt, { rain: rs || tent ? 0 : this.weather.precip, activity: playerState.activity ?? 0, airTemp: rs ? rs.T : this.airT[i], wind: rs ? 0 : this.weather.localWind(i), inWater: this.water.depth[i] > 0.5, mud: !room && this.soil.isMud(i) });
+    this.body.insulation = this.wardrobe.clo() + (this.player.sleepingBag ? 4 : 0);
+    // 食品の鮮度（第69章）：持ち歩く食品は体温に近い気温で劣化
+    const days = dt / 86400, carryT = rs ? rs.T : this.airT[i] + 3;
+    for (const [id, st] of Object.entries(this.inventory)) ageFood(st, id, days, carryT, this.weather.humidity);
     this.body.update(dt, {
       airTemp: rs ? rs.T : this.airT[i], wind: rs ? 0 : this.weather.localWind(i), rain: rs ? 0 : this.weather.precip,
       activity: seat ? 0 : playerState.activity ?? 0, slope: playerState.slope ?? 0, resting: seat ? (seat.f.kind === 'sofa' ? 2 : 1) : 0,
-      mud: !room && this.soil.isMud(i), inWater: this.water.depth[i] > 0.5, sheltered: !!rs,
+      mud: !room && this.soil.isMud(i), inWater: this.water.depth[i] > 0.5, sheltered: !!rs || !!tent,
     }, this.settings, mult);
+    this.body.wetness = Math.max(this.body.wetness * 0.98, this.wardrobe.wetness());
   }
   plantsByChunk() {
     if (this._pbc && this._pbcLen === this.plants.plants.length) return this._pbc;
@@ -262,7 +274,8 @@ export class Simulation {
   stationNear(kind, r = 3.5) { return this.entities.nearest(this.player.x, this.player.z, r, (e) => e.f?.kind === kind); }
   canCraft(id) {
     const r = RECIPES[id], inv = this.inventory, free = this.settings.infiniteItems;
-    if (r.station && !this.stationNear(r.station)) return { ok: false, reason: `${r.station === 'workbench' ? '作業台' : '炉'}の近くで作業してください` };
+    if (r.station && !this.stationNear(r.station)) return { ok: false, reason: `${Object.values(ITEMS).find((x) => x.furniture === r.station)?.name ?? r.station}の近くで作業してください` };
+    for (const k of Object.keys(r.in)) if (this.inventory[k] && !isUsable(this.inventory[k])) return { ok: false, reason: `${ITEMS[k].name}は傷んでいて使えません` };
     if (r.tool && !bestTool(inv, r.tool) && !free) return { ok: false, reason: '必要な道具がありません' };
     if (!free) { const miss = Object.entries(r.in).filter(([k, n]) => (inv[k]?.count ?? 0) < n); if (miss.length) return { ok: false, reason: '材料不足：' + miss.map(([k, n]) => `${ITEMS[k].name}×${n - (inv[k]?.count ?? 0)}`).join('、') }; }
     return { ok: true };
@@ -313,9 +326,10 @@ export class Simulation {
     return { ok: true, n };
   }
   // 所持品はアイテムIDで管理（重量は第94章の定義から算出）。旧セーブの名前キーも受け付ける
-  addItem(id, n = 1) {
+  addItem(id, n = 1, fresh = 1) {
     if (!ITEMS[id]) { const it = itemByName(id); if (!it) return; id = it.id; }
     const st = this.inventory[id] ?? (this.inventory[id] = { count: 0 });
+    if (ITEMS[id].perishDays) { st.fresh = ((st.fresh ?? 1) * st.count + fresh * n) / (st.count + n); if (st.fresh > 0) st.spoiled = false; } // 新しい物と混ざると平均鮮度
     st.count += n;
     if (ITEMS[id].maxDurability && ITEMS[id].cat === 'tool' && st.dur == null) { st.dur = ITEMS[id].maxDurability; st.sharp = 1; }
     this.recalcWeight();

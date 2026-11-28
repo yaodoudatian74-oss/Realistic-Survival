@@ -52,6 +52,7 @@ export class BuildingRenderer {
       case 'post': g.add(this.box(s.sec, STORY, s.sec, mat, p.vx * CELL, p.y + STORY / 2, p.vz * CELL)); break;
       case 'beam': { const [x, , z] = S.centerOf(p); const m = this.box(p.side === 'n' ? CELL : s.b, s.h, p.side === 'n' ? s.b : CELL, mat, x, p.y + STORY - s.h / 2 - sag, z); g.add(m); break; }
       case 'brace': { const [x, , z] = S.centerOf(p); const m = this.box(0.08, Math.hypot(CELL, STORY), 0.08, mat, x, p.y + STORY / 2, z); m.rotation.set(p.side === 'n' ? 0 : Math.atan2(CELL, STORY), 0, p.side === 'n' ? Math.atan2(CELL, STORY) : 0); g.add(m); break; }
+      case 'ladder': { const x = p.cx * CELL + 0.3, z = p.cz * CELL + 1; for (const dz of [-0.25, 0.25]) g.add(this.box(0.05, STORY, 0.05, mat, x, p.y + STORY / 2, z + dz)); for (let k = 0; k < 10; k++) g.add(this.box(0.03, 0.03, 0.5, mat, x, p.y + 0.3 + k * 0.3, z)); break; }
       case 'floor': g.add(this.box(CELL, s.t, CELL, mat, p.cx * CELL + CELL / 2, p.y + s.t / 2 - sag, p.cz * CELL + CELL / 2)); break;
       case 'roof': {
         const y = p.y + STORY;

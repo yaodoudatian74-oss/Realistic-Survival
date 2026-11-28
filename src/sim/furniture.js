@@ -1,7 +1,8 @@
 // 第61章：家具の完全機能化 / 第91章：環境との直接操作（直接操作と簡単操作の切り替え）
-import { ITEMS } from './items.js';
+import { ITEMS, DRIED_MAP } from './items.js';
 import { stepFurnace, RECIPES, FUELS } from './crafting.js';
 import { Body } from './body.js';
+import { CookSession, ageFood } from './food.js';
 import { clamp } from '../core/rng.js';
 import { CELL, SIZE, idx } from './world.js';
 
@@ -25,6 +26,8 @@ export function initFurniture(kind) {
   if (kind === 'aquarium') Object.assign(f, { fish: [], temp: 18, capacityKg: 20 });
   if (kind === 'hydro_bed') Object.assign(f, { liters: 0, nutrient: 0 });
   if (kind === 'drying_rack') f.items = [];
+  if (kind === 'campfire' || kind === 'kitchen_stove') Object.assign(f, { lit: false, fuelKg: 0, fuelType: 'firewood', temp: 15, damper: 0.5, cook: null });
+  if (kind === 'smoker' || kind === 'quern' || kind === 'churn') f.busy = 0;
   return f;
 }
 
@@ -122,12 +125,14 @@ export class FurnitureSystem {
     const p = this.sim.player; p.sitting = e.id; p.x = e.x; p.z = e.z;
     return e.f.kind === 'sofa' ? 'ソファで休憩中（疲労が早く回復）' : '椅子に座った';
   }
-  sleepIn(e, hours = 8) {
+  sleepIn(e, hours = 8, bedQ = null) {
     const sim = this.sim, room = sim.indoor.roomAt(e.x, e.z, e.y);
     const st = room ? sim.indoor.state.get(room.id) : null;
     const sun = sim.time.sunPosition();
-    const q = Body.sleepQuality({ bed: 0.9, roomTemp: st?.T ?? sim.airT[sim.playerCell()], light: st ? clamp(st.lux / 300, 0, 1) : sun.altitude > 0 ? 1 : 0, noise: st ? clamp((st.noise - 25) / 40, 0, 1) : 0.5 });
-    sim.catchUp(hours * 3600); sim.body.sleep(hours, q);
+    const bedBase = bedQ ?? { bed: 0.9, hammock: 0.7, tent: 0.55, sofa: 0.5 }[e.f.kind] ?? 0.4;
+    const q = Body.sleepQuality({ bed: Math.min(1, bedBase + (sim.inventory.sleeping_bag ? 0.15 : 0)), roomTemp: st?.T ?? sim.airT[sim.playerCell()], light: st ? clamp(st.lux / 300, 0, 1) : sun.altitude > 0 ? 1 : 0, noise: st ? clamp((st.noise - 25) / 40, 0, 1) : 0.5 });
+    sim.player.sleepingBag = !!sim.inventory.sleeping_bag && e.f.kind !== 'bed';
+    sim.catchUp(hours * 3600); sim.body.sleep(hours, q); sim.player.sleepingBag = false;
     return q;
   }
   // ---- 畜産・園芸用の家具 ----
@@ -176,6 +181,7 @@ export class FurnitureSystem {
           break;
         }
         case 'icebox': {
+          for (const s of f.slots) for (const id of s.items) { const it = sim.entities.byId(id); if (it) ageFood(it, it.item, dt / 86400, f.temp, 0.85); }
           // 断熱箱：UA≈0.8W/K。氷が融解熱（334kJ/kg）を吸収して庫内を約2〜4℃に保つ
           const UA = 0.8, C = 40 * 1000;
           if (f.iceKg > 0) { const q = UA * (amb - 2) * dt; f.iceKg = Math.max(0, f.iceKg - Math.max(0, q) / 334000); f.temp = 2 + (f.temp - 2) * Math.exp(-dt / 3600); }
@@ -183,10 +189,12 @@ export class FurnitureSystem {
           for (const s of f.slots) for (const id of s.items) { const it = sim.entities.byId(id); if (it) it.temp = f.temp; }
           break;
         }
+        case 'campfire': case 'kitchen_stove':
         case 'stove': {
           // 空気調整（ダンパー）で出力 2〜8kW。燃焼効率70%、薪 15MJ/kg
-          if (f.lit && f.fuelKg > 0) { f.fuelKg = Math.max(0, f.fuelKg - stovePower(f) * dt / (15e6 * 0.7)); if (f.fuelKg <= 0) f.lit = false; }
+          if (f.lit && f.fuelKg > 0) { f.fuelKg = Math.max(0, f.fuelKg - stovePower({ ...f, kind: f.kind }) * dt / (15e6 * 0.7)); if (f.fuelKg <= 0) f.lit = false; }
           const target = f.lit ? 120 + 300 * (f.damper ?? 0.4) : amb; f.temp = target + (f.temp - target) * Math.exp(-dt / 900);
+          if (e._cook) { const c = e._cook, heat = f.lit ? c.power : 0; const pw = c.power; c.power = heat * Math.min(1, stovePower(f) / 3000); for (let t = 0; t < dt; t += 5) c.step(Math.min(5, dt - t), amb); c.power = pw; }
           break;
         }
         case 'furnace': {
@@ -206,9 +214,11 @@ export class FurnitureSystem {
     }
   }
   // 照明・暖房の一覧（描画用）
-  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || ((e.f.kind === 'stove' || e.f.kind === 'furnace') && e.f.lit)); }
+  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (['stove', 'furnace', 'campfire', 'kitchen_stove'].includes(e.f.kind) && e.f.lit)); }
+  // 料理：熱源の上の調理（第68章）
+  startCooking(e, ware) { e._cook = new CookSession(ware); e._cook.power = 0.5; return e._cook; }
 }
 export { FUELS };
 // 干し台で乾かすと変化する物（第69章の乾燥保存にも使用）
-export const DRIED = { fiber: 'hay' };
-export function stovePower(f) { return f.lit ? 2000 + 6000 * (f.damper ?? 0.4) : 0; }
+export const DRIED = { fiber: 'hay', ...DRIED_MAP };
+export function stovePower(f) { return f.lit ? (f.kind === 'campfire' ? 5000 : 2000 + 6000 * (f.damper ?? 0.4)) : 0; }

@@ -96,7 +96,7 @@ export class IndoorSystem {
     const ach = 0.3 + leaky * 0.25 + glassOpen * 4 + doorsOpen * 6;
     const Hvent = AIR_RHO * AIR_CP * V * ach / 3600;
     // 熱の発生：ストーブ・ランプ・人・日射
-    const stove = furn.filter((e) => e.f.kind === 'stove').reduce((s, e) => s + stovePower(e.f), 0);
+    const stove = furn.filter((e) => ['stove', 'kitchen_stove', 'campfire'].includes(e.f.kind)).reduce((s, e) => s + stovePower(e.f), 0);
     const lamps = furn.filter((e) => e.f.kind === 'lamp' && e.f.lit);
     const playerIn = this.roomAt(this.sim.player.x, this.sim.player.z, this.sim.player.y - 1.6) === r;
     const irr = Math.max(0, Math.sin(sun.altitude)) * 800 * (1 - w.cloudCover * 0.75);
