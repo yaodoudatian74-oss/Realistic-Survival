@@ -1,0 +1,7 @@
+{
+  "appId": "com.wildsurvival.god",
+  "appName": "WILD SURVIVAL GOD",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false }
+}
