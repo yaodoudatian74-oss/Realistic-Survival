@@ -9,6 +9,16 @@ import { Body } from './body.js';
 import { LODScheduler } from './lod.js';
 import { defaultSettings, needsMultiplier } from '../core/config.js';
 import { clamp } from '../core/rng.js';
+import { ITEMS, itemByName } from './items.js';
+import { EntitySystem } from './entities.js';
+import { StructureSystem } from './structure.js';
+import { IndoorSystem } from './indoor.js';
+import { FurnitureSystem } from './furniture.js';
+import { RECIPES, bestTool, wearTool, sawYield } from './crafting.js';
+
+const SOIL_ITEM = ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'];
+const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz'];
+const FRUIT = { oak: 'nut', birch: 'nut', pine: 'nut', palm: 'date', cactus: 'cactus_fruit' };
 
 export class Simulation {
   constructor({ seed = 12345, settings = null, populate = true, edgeDrain = true } = {}) {
@@ -27,6 +37,11 @@ export class Simulation {
     this.airT = new Float32Array(SIZE * SIZE);
     this.inventory = {};
     this.player = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0 };
+    this.entities = new EntitySystem(this);
+    this.structure = new StructureSystem(this);
+    this.indoor = new IndoorSystem(this);
+    this.furniture = new FurnitureSystem(this);
+    this._indoorVersion = -1;
     this.changes = { dug: 0, filled: 0, felled: 0, planted: 0 };
     this.lastPlantRebuild = 0;
     this.refreshAirTemp();
@@ -36,6 +51,14 @@ export class Simulation {
     // 開始地点の周囲には木を置かない（幹の内部から始まらないように）
     for (const p of this.plants.plants) if ((p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 9) p.dead = true;
     this.plants.prune(); this.plants.rebuildCanopy();
+    this.giveStarterKit();
+  }
+  // 初期装備：低いリアル度ほど充実（高レベルは石斧のみ＝自力で道具を作る）
+  giveStarterKit() {
+    const L = this.settings.realismLevel;
+    this.addItem('stone_axe', 1);
+    if (L <= 5) { this.addItem('hammer', 1); this.addItem('saw', 1); this.addItem('nail', 200); this.addItem('shovel', 1); }
+    if (L <= 3) { this.addItem('measure', 1); this.addItem('brush', 1); this.addItem('screwdriver', 1); this.addItem('bucket', 1); }
   }
   // 開始地点：平原・平坦（周囲8セルの高低差が小さい）・水がない場所を中心から探す
   findSpawn() {
@@ -80,6 +103,7 @@ export class Simulation {
     if (this.settings.realTimeClock) { const before = this.time.t; this.time.syncRealTime(); this.simulate(Math.max(0, this.time.t - before), playerState, false); return; }
     const dt = Math.min(realDt, 0.25) * this.settings.timeScale;
     this.time.advance(dt);
+    this.entities.step(Math.min(realDt, 0.25)); // 物体の物理は実時間で計算
     this.simulate(dt, playerState, false);
   }
   simulate(dt, playerState = {}, statistical = false) {
@@ -102,14 +126,24 @@ export class Simulation {
       if (this.settings.disasters.avalanche && b.tier === 0) this.weather.avalanche(b.cells);
     }
     this.plants.updateLogs(dt, ctx);
+    // 建築・室内・家具（第57〜61章）
+    if (this.structure.version !== this._indoorVersion) { this.indoor.detect(); this._indoorVersion = this.structure.version; }
+    const sev = this.structure.step(dt, ctx);
+    if (sev.length) { for (const e of sev) this.weather.logEvent(this.time, e); this.indoor.detect(); this._indoorVersion = this.structure.version; }
+    this.indoor.step(dt);
+    this.furniture.step(dt);
     if (this.time.t - this.lastPlantRebuild > 3600 * 6) { this.plants.prune(); this.plants.rebuildCanopy(); this.lastPlantRebuild = this.time.t; this._pbc = null; }
     // 身体
     const i = pc;
     const mult = needsMultiplier(this.settings);
+    const room = this.indoor.roomAt(this.player.x, this.player.z, this.player.y - 1.6);
+    const rs = room ? this.indoor.state.get(room.id) : null;
+    const seat = this.player.sitting ? this.entities.byId(this.player.sitting) : null;
+    this.recalcWeight();
     this.body.update(dt, {
-      airTemp: this.airT[i], wind: this.weather.localWind(i), rain: this.weather.precip,
-      activity: playerState.activity ?? 0, slope: playerState.slope ?? 0,
-      mud: this.soil.isMud(i), inWater: this.water.depth[i] > 0.5, sheltered: false,
+      airTemp: rs ? rs.T : this.airT[i], wind: rs ? 0 : this.weather.localWind(i), rain: rs ? 0 : this.weather.precip,
+      activity: seat ? 0 : playerState.activity ?? 0, slope: playerState.slope ?? 0, resting: seat ? (seat.f.kind === 'sofa' ? 2 : 1) : 0,
+      mud: !room && this.soil.isMud(i), inWater: this.water.depth[i] > 0.5, sheltered: !!rs,
     }, this.settings, mult);
   }
   plantsByChunk() {
@@ -148,29 +182,30 @@ export class Simulation {
   dig(wx, wz, amount = 0.25) {
     const i = idx(clamp((wx / CELL) | 0, 0, SIZE - 1), clamp((wz / CELL) | 0, 0, SIZE - 1));
     const layer = layerAt(this.world, i);
-    if (layer.soil === SOIL.ROCK && !layer.ore && !this.settings.freeBuild && !this.inventory.pickaxe) {
-      // 岩盤はつるはし無しでも少量の石を採取
-      amount *= 0.3;
-    }
+    const hard = layer.soil === SOIL.ROCK || layer.ore;
+    const tool = bestTool(this.inventory, hard ? 'mine' : 'dig');
+    // 道具なしでは掘る量が少ない。岩盤はつるはしが無いとごく少量
+    amount *= tool ? Math.min(1.5, tool.speed) : hard ? 0.15 : 0.4;
+    if (tool) wearTool(this.inventory, tool.id, 1);
     this.world.height[i] -= amount;
-    const name = layer.ore ? ORES[layer.ore] : layer.soil === SOIL.ROCK ? '石' : SOIL_NAMES[layer.soil];
-    const kg = amount * CELL * CELL * 0.05 * (layer.soil === SOIL.ROCK ? 2600 : 1500) / 10;
-    this.addItem(name, 1, kg);
+    const id = layer.ore ? ORE_ITEM[layer.ore] : SOIL_ITEM[layer.soil];
+    this.addItem(id, 1);
     this.changes.dug++;
-    return { cell: i, material: name, kg };
+    return { cell: i, material: ITEMS[id].name, id, tool: tool?.id ?? null };
   }
   fill(wx, wz, amount = 0.25) {
     const i = idx(clamp((wx / CELL) | 0, 0, SIZE - 1), clamp((wz / CELL) | 0, 0, SIZE - 1));
-    const src = ['ローム', '腐葉土', '砂', '粘土', '砂利', '石'].find((n) => this.inventory[n]?.count > 0);
+    const src = ['loam', 'humus', 'sand', 'clay', 'gravel', 'stone'].find((n) => this.inventory[n]?.count > 0);
     if (!src && !this.settings.infiniteItems) return null;
     if (src && !this.settings.infiniteItems) this.removeItem(src, 1);
     this.world.height[i] += amount;
     this.soil.compaction[i] = 0.1;
+    if (src && ITEMS[src].nutrient != null) this.soil.nutrient[i] = ITEMS[src].nutrient; // 腐葉土で埋めると栄養が高い
     this.changes.filled++;
-    return { cell: i, material: src ?? '土' };
+    return { cell: i, material: src ? ITEMS[src].name : '土' };
   }
   plantSeed(wx, wz, speciesId) {
-    const key = `種:${SPECIES[SPECIES_INDEX[speciesId]].name}`;
+    const key = `seed_${speciesId}`;
     if (!this.settings.infiniteItems) { if (!(this.inventory[key]?.count > 0)) return null; this.removeItem(key, 1); }
     const p = this.plants.spawn(SPECIES_INDEX[speciesId], wx, wz, 0);
     p.dormancy = 1;
@@ -181,27 +216,106 @@ export class Simulation {
   fellNearest(wx, wz, yaw) {
     const p = this.plants.nearest(wx, wz, 4, (q) => q.stage >= 1 && q.h > 0.2);
     if (!p) return null;
-    const res = this.plants.fell(p, yaw, this.weather.windDir, this.weather.windSpeed);
     const sp = SPECIES[p.sp];
-    // 第56章：丸太は重さを持つ実体として地面に残る（数百kg〜数tは手で持てない）
-    if (res.log) this.addItem(`枝:${sp.name}`, 2 + (p.h / 4 | 0), 1.2);
-    else this.addItem(sp.name, 1, 0.5);
-    if (Math.random() < 0.8) this.addItem(`種:${sp.name}`, 1 + (Math.random() * 3 | 0), 0.01);
+    let tool = null;
+    if (sp.kind === 'tree' && p.h > 1.5) {
+      tool = bestTool(this.inventory, 'fell');
+      if (!tool && !this.settings.freeBuild) return { needTool: true, plant: p };
+    }
+    const res = this.plants.fell(p, yaw, this.weather.windDir, this.weather.windSpeed);
+    // 伐採にかかる時間（幹の断面積 ÷ 道具の速さ）。ケガは発生しない
+    if (tool) { const minutes = Math.max(2, p.d * p.d * 400 / tool.speed); wearTool(this.inventory, tool.id, Math.ceil(minutes / 5)); res.minutes = Math.round(minutes); this.body.fatigue = Math.min(100, this.body.fatigue + minutes / 20); }
+    // 第56章：丸太は重さを持つ実体として地面に残る（数十kg以上は手で持てない）
+    if (res.log) {
+      const l = res.log;
+      this.plants.logs = this.plants.logs.filter((x) => x !== l);
+      res.entity = this.entities.spawn('log', l.x, this.heightAt(l.x, l.z) + l.diameter / 2 + 0.05, l.z, { yaw: l.dir, dims: [l.length, l.diameter, l.diameter], mass: this.plants.logMass(l), material: l.wood, moisture: l.moisture, log: { species: l.species, wood: l.wood, length: l.length, diameter: l.diameter, volume: l.volume, rings: l.rings } });
+      this.addItem('branch', 2 + Math.floor(p.h / 4));
+    } else if (sp.kind === 'herb') this.addItem('fiber', 2 + Math.floor(p.h * 5));
+    if (Math.random() < 0.8) this.addItem(`seed_${sp.id}`, 1 + (Math.random() * 3 | 0));
     this.changes.felled++;
     this._pbc = null;
     return { plant: p, ...res };
   }
-  addItem(name, n, kgEach) {
-    const it = this.inventory[name] ?? (this.inventory[name] = { count: 0, kg: kgEach });
-    it.count += n; it.kg = kgEach;
+  gather(wx, wz) {
+    const p = this.plants.nearest(wx, wz, 4, (q) => q.fruit > 0.3 || (SPECIES[q.sp].kind === 'herb' && q.stage === 3) || (q.sap > 0.3 && ['pine', 'birch'].includes(SPECIES[q.sp].id)));
+    if (!p) return null;
+    const sp = SPECIES[p.sp];
+    if (p.fruit > 0.3) { const id = FRUIT[sp.id] ?? 'nut'; const n = 1 + Math.floor(p.fruit * 3); this.addItem(id, n); p.fruit = 0; return { msg: `${sp.name}の${ITEMS[id].name}を${n}個採取` }; }
+    if (p.sap > 0.3) { this.addItem('resin', 1); p.sap -= 0.3; return { msg: `${sp.name}から樹脂を採取` }; }
+    this.addItem('fiber', 2); this.addItem(`seed_${sp.id}`, 1); p.h *= 0.3; return { msg: `${sp.name}から植物繊維と種を採取` };
+  }
+  // ===== 製作（第54・58章） =====
+  stationNear(kind, r = 3.5) { return this.entities.nearest(this.player.x, this.player.z, r, (e) => e.f?.kind === kind); }
+  canCraft(id) {
+    const r = RECIPES[id], inv = this.inventory, free = this.settings.infiniteItems;
+    if (r.station && !this.stationNear(r.station)) return { ok: false, reason: `${r.station === 'workbench' ? '作業台' : '炉'}の近くで作業してください` };
+    if (r.tool && !bestTool(inv, r.tool) && !free) return { ok: false, reason: '必要な道具がありません' };
+    if (!free) { const miss = Object.entries(r.in).filter(([k, n]) => (inv[k]?.count ?? 0) < n); if (miss.length) return { ok: false, reason: '材料不足：' + miss.map(([k, n]) => `${ITEMS[k].name}×${n - (inv[k]?.count ?? 0)}`).join('、') }; }
+    return { ok: true };
+  }
+  craft(id) {
+    const r = RECIPES[id];
+    const c = this.canCraft(id); if (!c.ok) return c;
+    if (r.station === 'furnace') return this.furniture.startJob(this.stationNear('furnace'), id);
+    if (!this.settings.infiniteItems) for (const [k, n] of Object.entries(r.in)) this.removeItem(k, n);
+    const t = r.tool ? bestTool(this.inventory, r.tool) : null;
+    const dur = r.time / (t?.speed ?? 1);
+    if (t) wearTool(this.inventory, t.id, Math.ceil(dur / 600));
+    this.catchUp(dur);
+    this.body.fatigue = Math.min(100, this.body.fatigue + dur / 3600 * 4);
+    const [out, n] = r.out;
+    this.addItem(out, n);
+    // 家具はその場で組み立てて設置（重くて背負えないため）
+    if (ITEMS[out].cat === 'furniture') { const pl = this.furniture.place(out); return { ok: true, minutes: Math.round(dur / 60), placed: pl.ok }; }
+    return { ok: true, minutes: Math.round(dur / 60) };
+  }
+  // 製材：丸太の実体を作業台の近くで角材・板材・柱に切り出す（第58章 木材切断）
+  sawLog(e, product) {
+    if (!this.stationNear('workbench', 5)) return { ok: false, reason: '作業台の近くに丸太を転がしてきてください' };
+    const t = bestTool(this.inventory, 'cut');
+    if (!t && !this.settings.freeBuild) return { ok: false, reason: 'ノコギリが必要です' };
+    const y = sawYield(e.log, product);
+    if (!y.count) return { ok: false, reason: y.reason ?? '取れる材がありません' };
+    const dur = y.cuts * 600 * (e.log.diameter / 0.3) / (t?.speed ?? 0.5);
+    if (t) wearTool(this.inventory, t.id, y.cuts * 2);
+    this.catchUp(dur);
+    this.body.fatigue = Math.min(100, this.body.fatigue + dur / 3600 * 8);
+    this.entities.remove(e);
+    this.entities.spawn(y.id, e.x, e.y + 0.3, e.z, { qty: y.count, moisture: e.moisture });
+    this.addItem('firewood', Math.min(20, Math.max(1, Math.round(e.log.volume * 0.3 / 0.004))));
+    return { ok: true, id: y.id, count: y.count, minutes: Math.round(dur / 60) };
+  }
+  // 拾う：小さな物は背負い袋へ、大きな物は手で持つ
+  pickUp(e) {
+    const it = ITEMS[e.item];
+    if (e.f) return this.furniture.pickUpFurniture(e);
+    if (!it.instance && it.stack > 1 && it.mass * (e.qty ?? 1) <= 60) { this.entities.remove(e); this.addItem(e.item, e.qty ?? 1); return { ok: true, msg: `${it.name}×${e.qty ?? 1}を拾った` }; }
+    const r = this.entities.pickUp(e); return r.ok ? { ok: true, msg: `${it.name}を持った` } : r;
+  }
+  sharpenTools() {
+    if (!(this.inventory.whetstone?.count > 0)) return { ok: false, reason: '砥石がありません' };
+    let n = 0; for (const [id, st] of Object.entries(this.inventory)) if (ITEMS[id]?.sharp) { st.sharp = 1; n++; }
+    wearTool(this.inventory, 'whetstone', n); this.catchUp(600 * n);
+    return { ok: true, n };
+  }
+  // 所持品はアイテムIDで管理（重量は第94章の定義から算出）。旧セーブの名前キーも受け付ける
+  addItem(id, n = 1) {
+    if (!ITEMS[id]) { const it = itemByName(id); if (!it) return; id = it.id; }
+    const st = this.inventory[id] ?? (this.inventory[id] = { count: 0 });
+    st.count += n;
+    if (ITEMS[id].maxDurability && ITEMS[id].cat === 'tool' && st.dur == null) { st.dur = ITEMS[id].maxDurability; st.sharp = 1; }
     this.recalcWeight();
   }
-  removeItem(name, n) {
-    const it = this.inventory[name]; if (!it) return;
-    it.count -= n; if (it.count <= 0) delete this.inventory[name];
+  removeItem(id, n = 1) {
+    const st = this.inventory[id]; if (!st) return;
+    st.count -= n; if (st.count <= 0) delete this.inventory[id];
     this.recalcWeight();
   }
-  recalcWeight() { this.body.carried = Object.values(this.inventory).reduce((s, it) => s + it.count * it.kg, 0); }
+  recalcWeight() {
+    let kg = 0; for (const [id, st] of Object.entries(this.inventory)) kg += (ITEMS[id]?.mass ?? 0) * st.count + (st.water ?? 0);
+    this.body.carried = kg + (this.entities?.heldMass() ?? 0);
+  }
   groundInfo(wx, wz) {
     const i = idx(clamp((wx / CELL) | 0, 0, SIZE - 1), clamp((wz / CELL) | 0, 0, SIZE - 1));
     const layer = layerAt(this.world, i);

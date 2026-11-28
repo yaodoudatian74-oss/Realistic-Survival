@@ -14,6 +14,12 @@ export const MATERIALS = {
   gravel:    { density: 1700, hardness: 5.0, strength: 0.3, elasticity: 0.02,friction: 0.65, heatRes: 1000, conductivity: 0.7,  absorb: 0.1,  dryRate: 0.08,  flammability: 0,   durability: 1,   roughness: 0.95, reflectance: 0.2 },
   ice:       { density: 917,  hardness: 1.5, strength: 1,   elasticity: 9,   friction: 0.05, heatRes: 0,    conductivity: 2.2,  absorb: 0,    dryRate: 1,     flammability: 0,   durability: 0.5, roughness: 0.05, reflectance: 0.6 },
   snow:      { density: 150,  hardness: 0.05,strength: 0.01,elasticity: 0.001,friction: 0.2, heatRes: 0,    conductivity: 0.1,  absorb: 0,    dryRate: 1,     flammability: 0,   durability: 0.1, roughness: 0.7, reflectance: 0.85 },
+  fiber:     { density: 350,  hardness: 0.1, strength: 30,  elasticity: 2,   friction: 0.6,  heatRes: 150,  conductivity: 0.05, absorb: 0.8,  dryRate: 0.1,   flammability: 1.0, durability: 0.3, roughness: 0.9, reflectance: 0.2 },
+  resin:     { density: 1080, hardness: 1.0, strength: 10,  elasticity: 1,   friction: 0.8,  heatRes: 120,  conductivity: 0.2,  absorb: 0,    dryRate: 0.05,  flammability: 0.9, durability: 0.8, roughness: 0.1, reflectance: 0.3 },
+  brick:     { density: 1900, hardness: 5.0, strength: 30,  elasticity: 15,  friction: 0.6,  heatRes: 1200, conductivity: 0.7,  absorb: 0.15, dryRate: 0.05,  flammability: 0,   durability: 0.95, roughness: 0.8, reflectance: 0.2 },
+  coal:      { density: 1350, hardness: 2.0, strength: 5,   elasticity: 3,   friction: 0.5,  heatRes: 0,    conductivity: 0.3,  absorb: 0.1,  dryRate: 0.05,  flammability: 1.0, durability: 0.5, roughness: 0.6, reflectance: 0.05 },
+  ore:       { density: 4000, hardness: 5.5, strength: 120, elasticity: 60,  friction: 0.6,  heatRes: 1500, conductivity: 3,    absorb: 0.02, dryRate: 0.1,   flammability: 0,   durability: 0.98, roughness: 0.8, reflectance: 0.25 },
+  food:      { density: 900,  hardness: 0.3, strength: 0.5, elasticity: 0.1, friction: 0.5,  heatRes: 100,  conductivity: 0.5,  absorb: 0.3,  dryRate: 0.02,  flammability: 0.3, durability: 0.2, roughness: 0.4, reflectance: 0.2 },
   water:     { density: 1000, hardness: 0,   strength: 0,   elasticity: 0,   friction: 0.01, heatRes: 100,  conductivity: 0.6,  absorb: 0,    dryRate: 1,     flammability: 0,   durability: 1,   roughness: 0,   reflectance: 0.06 },
 };
 

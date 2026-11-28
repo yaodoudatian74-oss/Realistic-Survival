@@ -3,8 +3,10 @@
 import { Simulation } from '../sim/simulation.js';
 import { GameTime } from '../sim/time.js';
 import { Body } from '../sim/body.js';
+import { ITEMS, itemByName } from '../sim/items.js';
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
+const COMPAT = [1, 2];
 export const GENERATIONS = 5;
 export const AUTOSAVE_INTERVAL_MS = 60_000;
 
@@ -38,6 +40,7 @@ export function serialize(sim, meta = {}) {
     water: { depth: quant(sim.water.depth, 1000), ice: quant(sim.water.ice, 10000), turb: quant(sim.water.turbidity, 1000), temp: quant(sim.water.temp.map((t) => t + 50), 100), drained: sim.water.drained, structures: [...sim.water.structures] },
     soil: { moisture: quant(sim.soil.moisture, 60000), temp: quant(sim.soil.temp.map((t) => t + 60), 400), compaction: quant(sim.soil.compaction, 60000), footprint: quant(sim.soil.footprint, 60000), nutrient: quant(sim.soil.nutrient, 60000) },
     weather: { pressure: sim.weather.pressure, humidity: sim.weather.humidity, cloudCover: sim.weather.cloudCover, windDir: sim.weather.windDir, windSpeed: sim.weather.windSpeed, precip: sim.weather.precip, sinceRain: sim.weather.sinceRain, events: sim.weather.events, snowSWE: quant(sim.weather.snowSWE, 10000), snowDensity: quant(sim.weather.snowDensity, 100) },
+    entities: sim.entities.toJSON(), structure: sim.structure.toJSON(), indoor: sim.indoor.toJSON(),
     plants: { list: sim.plants.plants.filter((p) => !p.dead).map((p) => [p.id, p.sp, +p.x.toFixed(2), +p.z.toFixed(2), +p.age.toFixed(2), p.stage, +p.h.toFixed(3), +p.d.toFixed(4), +p.root.toFixed(3), +p.leaf.toFixed(3), +p.vigor.toFixed(3), +p.flower.toFixed(2), +p.fruit.toFixed(2), +p.dormancy.toFixed(1)]), logs: sim.plants.logs, stumps: sim.plants.stumps, nextId: sim.plants.nextId, felled: sim.plants.felledCount },
   };
   const json = JSON.stringify(data);
@@ -49,7 +52,7 @@ export function verify(text) {
     const o = JSON.parse(text);
     if (typeof o.payload !== 'string' || fnv1a(o.payload) !== o.checksum) return null;
     const d = JSON.parse(o.payload);
-    if (d.version !== SAVE_VERSION) return null;
+    if (!COMPAT.includes(d.version)) return null;
     return d;
   } catch { return null; }
 }
@@ -64,7 +67,16 @@ export function deserialize(text, { applyOfflineTime = false } = {}) {
   sim.time = GameTime.fromJSON(d.time);
   sim.plants.yearLength = sim.time.yearLength;
   sim.body = Body.fromJSON(d.body);
-  sim.player = d.player; sim.inventory = d.inventory; sim.changes = d.changes;
+  sim.player = d.player; sim.changes = d.changes;
+  sim.inventory = {};
+  for (const [k, st] of Object.entries(d.inventory)) { // v1（名前キー）→ v2（アイテムID）へ移行
+    if (ITEMS[k]) sim.inventory[k] = st;
+    else { const it = itemByName(k) ?? itemByName(k.replace('丸太:', '')); if (it) sim.inventory[it.id] = { count: st.count }; }
+  }
+  if (d.entities) sim.entities.load(d.entities);
+  if (d.structure) sim.structure.load(d.structure);
+  if (d.indoor) sim.indoor.load(d.indoor);
+  sim.indoor.detect(); sim._indoorVersion = sim.structure.version;
   dequant(d.water.depth, 1000, sim.water.depth);
   dequant(d.water.ice, 10000, sim.water.ice); dequant(d.water.turb, 1000, sim.water.turbidity);
   dequant(d.water.temp, 100, sim.water.temp); sim.water.temp.forEach((t, i) => { sim.water.temp[i] = t - 50; });

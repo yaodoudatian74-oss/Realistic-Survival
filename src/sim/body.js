@@ -61,7 +61,7 @@ export class Body {
     const regen = (act === 0 ? 30 : 12) * (settings.hunger && this.hunger <= 0 ? 0.5 : 1);
     const rs = dt / 60; // スタミナは分単位
     this.stamina = clamp(this.stamina + (regen - drain - slope * 40) * rs * (act ? 1 : 1), 0, 100);
-    if (settings.fatigue) this.fatigue = clamp(this.fatigue + (act > 0 ? (0.8 * work) : -3) * h * mult, 0, 100);
+    if (settings.fatigue) this.fatigue = clamp(this.fatigue + (act > 0 ? (0.8 * work) : -3 - (env.resting ?? 0) * 6) * h * mult, 0, 100);
     if (settings.sleep && !this.sleeping) this.sleepNeed = clamp(this.sleepNeed + (100 / 17) * h * mult, 0, 100);
     // 汚れと濡れ
     if (env.mud && act > 0) this.dirt = clamp(this.dirt + 6 * h * 60 / 60, 0, 100);

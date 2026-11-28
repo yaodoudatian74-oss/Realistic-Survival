@@ -154,7 +154,7 @@ test('第46章: 統合シミュレーションで時間・天候・植物・土�
   assert.ok(Number.isFinite(info.moisture) && Number.isFinite(info.airTemp));
   const r = sim.dig(sim.player.x, sim.player.z);
   assert.ok(r.material);
-  assert.ok(sim.inventory[r.material].count >= 1);
+  assert.ok(sim.inventory[r.id].count >= 1);
   const logsBefore = sim.plants.logs.length;
   for (let k = 0; k < 30 && sim.plants.logs.length === logsBefore; k++) { sim.player.x += 3; sim.fellNearest(sim.player.x, sim.player.z, 0); }
   assert.ok(sim.body.carried < 100, `丸太は所持品に入らない（${sim.body.carried}kg）`);

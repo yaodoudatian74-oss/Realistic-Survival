@@ -62,3 +62,18 @@ export function makeCloudTexture(size = 512) {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+// 木目（年輪の縞と繊維）
+export function makeWoodTexture(size = 512) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'); const img = g.createImageData(size, size); const d = img.data;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const warp = valueNoise(x * 0.01, y * 0.004, 21) * 18;
+    const ring = Math.sin((y + warp) * 0.35) * 0.5 + 0.5;
+    const fiber = valueNoise(x * 0.4, y * 0.02, 22);
+    const k = 0.75 + ring * 0.15 + (fiber - 0.5) * 0.15;
+    const i = (y * size + x) * 4; d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, k * 255)); d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}

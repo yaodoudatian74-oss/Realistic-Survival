@@ -47,6 +47,7 @@ export function defaultSettings(level = 5) {
     cameraShake: true,           // 第88章：画面酔い対策でOFF可能
     motionBlur: false,
     fov: 70,
+    directControl: false,        // 第91章：直接操作（ON）と簡単操作（OFF）の切り替え
   };
 }
 

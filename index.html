@@ -36,6 +36,19 @@
   #gen-list { padding-left: 16px; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #0d130f; text-align: center; }
   #loading h1 { font-size: 28px; letter-spacing: .1em; margin: 0; color: var(--accent); }
+  #ctx { position: fixed; left: 50%; top: calc(50% + 24px); transform: translateX(-50%); display: flex; flex-direction: column; gap: 3px; align-items: center; }
+  #ctx button { background: rgba(20,32,24,.8); color: var(--ink); border: 1px solid #4b6b52; border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+  #ctx kbd, #build kbd { opacity: .6; font-size: 10px; margin-left: 4px; }
+  #build, #craft { position: fixed; top: 210px; right: 8px; width: min(330px, 46vw); max-height: calc(100vh - 340px); overflow: auto; background: rgba(10,16,12,.9); border-radius: 8px; padding: 8px; display: none; }
+  #build.open, #craft.open { display: block; }
+  #craft { left: 8px; right: auto; width: min(520px, 60vw); top: 120px; }
+  #part-list, .fin { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+  #build button, #craft button { background: #21352a; color: var(--ink); border: 1px solid #4b6b52; border-radius: 5px; padding: 4px 6px; font: 11px/1.3 inherit; cursor: pointer; }
+  #build button.sel { background: #4a7a3a; }
+  #build-info { font-size: 11px; } #build hr { border-color: #335; }
+  .recipe { display: block; width: 100%; text-align: left; margin-bottom: 3px; opacity: .65; }
+  .recipe.ok { opacity: 1; border-color: #8c6 !important; }
+  .recipe small { display: block; opacity: .8; } .recipe .ng { color: #f99; }
   @media (max-width: 640px) { #hud-body { width: 140px; font-size: 10px; } .bar { width: 60px; } #hud-time { font-size: 10px; max-width: 58vw; } #hud-ground { font-size: 10px; bottom: 132px; } #hud-inv { bottom: 106px; } }
 </style>
 </head>
@@ -57,10 +70,21 @@
   <button data-act="drink">飲む<kbd>X</kbd></button>
   <button data-act="wash">洗う<kbd>B</kbd></button>
   <button data-act="sleep">眠る<kbd>Z</kbd></button>
+  <button data-act="build">建築<kbd>Tab</kbd></button>
+  <button data-act="craft">製作<kbd>K</kbd></button>
   <button data-act="view">視点<kbd>V</kbd></button>
   <button data-act="save">セーブ<kbd>P</kbd></button>
   <button data-act="settings">設定<kbd>Esc</kbd></button>
 </div>
+<div id="ctx"></div>
+<div id="build">
+  <b>建築モード</b> <button id="lv-down">▼</button> <span id="lv-label"></span> <button id="lv-up">▲</button>
+  <div id="part-list"></div>
+  <div class="fin"><button data-act="place">設置<kbd>F/クリック</kbd></button><button data-act="work">作業（工程を進める）<kbd>E</kbd></button><button data-act="removePart">撤去<kbd>X</kbd></button></div>
+  <div class="fin"><button data-act="fin_insulate">断熱</button><button data-act="fin_waterproof">防水</button><button data-act="fin_paint">塗装</button><button data-act="fin_interior">内装</button><button data-act="fin_exterior">外装</button><button data-act="fin_clean">清掃</button><button data-act="fin_repair">修理</button></div>
+  <div id="build-info"></div>
+</div>
+<div id="craft"><b>製作・精錬</b> <button data-act="craft">閉じる</button><div id="craft-tools"></div><hr><div id="craft-list"></div></div>
 <div id="toast"></div>
 <div id="settings">
   <h2>設定 — WILD SURVIVAL GOD（シード <span id="seed-label"></span>）</h2>
@@ -86,6 +110,7 @@
   <h3>新しいワールド</h3>
   <input type="number" id="new-seed" placeholder="シード（空欄でランダム）"> <button id="btn-new">生成</button>
   <h3>操作</h3>
+  <p>状況に応じた操作（開ける・座る・持つ・製材 など）は画面中央のボタン、または数字キー1〜9。建築モード（Tab）：F設置・E作業・X撤去・PageUp/Down階。</p>
   <p>PC：クリックで視点固定、WASD移動、Shift走る、Space跳ぶ。スマホ/タブレット：画面左をドラッグで移動（大きく倒すと走る）、右をドラッグで視点。</p>
   <p><button data-act="settings">閉じる</button></p>
 </div>
