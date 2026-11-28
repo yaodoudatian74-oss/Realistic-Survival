@@ -7,6 +7,7 @@ import { makeDetailTexture, makeBarkTexture, makeCloudTexture, textureSizeFor } 
 import { BuildingRenderer } from './buildings.js';
 import { LifeRenderer } from './life.js';
 import { Avatar } from './avatar.js';
+import { IndustryRenderer } from './industry.js';
 import { EffectComposer } from '../../vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from '../../vendor/postprocessing/RenderPass.js';
 import { BokehPass } from '../../vendor/postprocessing/BokehPass.js';
@@ -42,6 +43,7 @@ export class WorldRenderer {
     this.buildLights(); this.buildTerrain(); this.buildWater(); this.buildPlants(); this.buildSky(); this.buildPrecip();
     this.buildings = new BuildingRenderer(this.scene, sim, quality);
     this.life = new LifeRenderer(this.scene, sim);
+    this.industry = new IndustryRenderer(this.scene, sim);
     this.avatar = new Avatar(this.scene, sim);
     this.freeCam = null; this.focus = 8; this.exposureComp = 0;
     this.r.domElement.style.touchAction = 'none';
@@ -332,11 +334,12 @@ export class WorldRenderer {
     const ci = idx(Math.max(0, Math.min(SIZE - 1, Math.floor(this.camera.position.x / CELL))), Math.max(0, Math.min(SIZE - 1, Math.floor(this.camera.position.z / CELL))));
     this.underwater = this.camera.position.y < s.world.height[ci] + s.water.depth[ci] && s.water.depth[ci] > 0.2;
     this.updateSky(dt); this.updatePrecip(dt);
+    if (s.underground.inside) { this.sun.intensity = 0; this.moonLight.intensity = 0; this.hemi.intensity = 0.03; const c = new THREE.Color(0.02, 0.02, 0.025); this.scene.background = c; this.scene.fog.color.copy(c); this.scene.fog.near = 2; this.scene.fog.far = 30; this.stars.material.opacity = 0; this.clouds.visible = false; this.terrain.visible = false; this.waterMesh.visible = false; } else { this.clouds.visible = true; this.terrain.visible = true; this.waterMesh.visible = true; }
     if (this.underwater) { const c = new THREE.Color(0.05, 0.22, 0.3).lerp(new THREE.Color(0.25, 0.2, 0.1), s.water.turbidity[ci]); this.scene.fog.color.copy(c); this.scene.background = c; this.scene.fog.near = 0.5; this.scene.fog.far = 4 + s.water.clarity(ci) * 18; }
     this.r.toneMappingExposure *= Math.pow(2, this.exposureComp);
     this.bokeh.enabled = !!s.settings.depthOfField; if (this.bokeh.enabled) this.bokeh.uniforms.focus.value = this.focus;
     this.blur.enabled = !!s.settings.motionBlur;
-    this.buildings.syncParts(); this.buildings.syncEntities(); this.life.sync(this.camera);
+    this.buildings.syncParts(); this.buildings.syncEntities(); this.life.sync(this.camera); this.industry.sync(dt);
     this.composer.render(dt);
     if (this.captureNext) { const cb = this.captureNext; this.captureNext = null; this.r.domElement.toBlob(cb, 'image/png'); }
   }

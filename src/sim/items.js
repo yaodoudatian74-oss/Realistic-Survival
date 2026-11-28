@@ -188,6 +188,51 @@ F('churn', 'バター撹拌器', 'wood_oak', [0.35, 0.8, 0.35], 8, { kind: 'chur
 F('smoker', '燻製器', 'iron', [0.5, 1, 0.5], 25, { kind: 'smoker', desc: 'チーズなどを燻して保存性を高める', use: '燻製', sound: 'metal' });
 F('wardrobe', '洋服だんす', 'wood_oak', [1.2, 2, 0.6], 70, { kind: 'drawers', desc: '衣類を収納', use: '開閉して収納' });
 
+// ---- 第74〜79章：機械・工場・電力・水道・乗り物・船 ----
+P('copper_wire', '銅線（10m）', 'electrical', 'copper', [0.2, 0.05, 0.2], { shape: 'rope', massOverride: 0.22, stack: 50, desc: '断面積2.5mm²・10m。電気抵抗0.0067Ω/m', obtain: '銅インゴットを引き伸ばす', use: '電気機器の配線', anim: 'tie', sound: 'metal' });
+P('iron_pipe', '鉄管（2m）', 'plumbing', 'iron', [2, 0.03, 0.03], { massOverride: 3.2, stack: 20, desc: '内径20mm・2m。水道配管', obtain: '鉄板を巻いて溶接', use: '水道の配管', anim: 'carry', sound: 'metal' });
+P('valve', 'バルブ', 'plumbing', 'copper', [0.08, 0.08, 0.06], { shape: 'box', massOverride: 0.4, stack: 20, desc: '配管の開閉', obtain: '銅から製作', anim: 'pick', sound: 'metal' });
+P('biodiesel', 'バイオ燃料（1L）', 'fuel', 'resin', [0.1, 0.18, 0.1], { massOverride: 0.88, stack: 50, desc: 'ひまわり油を木灰（アルカリ）でエステル化した燃料。発熱量約33MJ/L', obtain: 'ひまわり油と木灰から精製', use: 'エンジン・発電機・船外機・チェーンソー', anim: 'pour', sound: 'liquid' });
+P('lubricant', '潤滑油', 'maintenance', 'resin', [0.08, 0.15, 0.08], { massOverride: 0.45, stack: 20, desc: '機械・エンジンの摩擦と摩耗を減らす', obtain: 'ひまわり油を精製', use: '機械の注油・エンジンオイル交換', anim: 'pour', sound: 'liquid' });
+P('crate', '梱包箱', 'container', 'wood_pine', [0.6, 0.4, 0.4], { shape: 'box', massOverride: 6, stack: 10, desc: '自動梱包機で詰めた荷物（10個入り）', obtain: '自動梱包機', anim: 'carry_heavy', sound: 'wood' });
+for (const [id, n, mat, mass, desc] of [['bearing', 'ベアリング', 'iron', 0.3, '回転軸を支える玉軸受。摩耗すると摩擦と発熱が増える'], ['gearbox', '歯車箱', 'iron', 6, '減速比を変える歯車装置'], ['v_belt', 'Vベルト', 'rubber', 0.2, '動力を伝えるベルト。摩耗すると滑る'], ['drive_shaft', 'シャフト', 'iron', 4, '動力を伝える回転軸']]) P(id, n, 'machine_part', mat, [0.2, 0.1, 0.1], { shape: 'box', massOverride: mass, stack: 20, desc, obtain: '鉄・ゴム（樹脂）から製作', use: '機械の部品交換', anim: 'pick', sound: 'metal' });
+for (const [id, n, mass, desc] of [['tire_road', '一般タイヤ', 9, '舗装・乾いた地面向け'], ['tire_mud', 'マッドタイヤ', 12, '泥・砂でよく進む'], ['tire_snow', 'スノータイヤ', 10, '雪・氷で滑りにくい'], ['brake_pad', 'ブレーキパッド', 0.6, '摩耗するとブレーキが効かなくなる'], ['car_battery', '車のバッテリー', 14, 'エンジン始動用']]) P(id, n, 'vehicle_part', 'rubber', [0.6, 0.6, 0.2], { shape: 'box', massOverride: mass, stack: 4, desc, obtain: '作業台で製作', use: '車両の部品交換', anim: 'carry', sound: 'rubber' });
+for (const [id, n, mass, desc] of [['oars', 'オール（一対）', 4, '手漕ぎボート用'], ['sail', '帆', 8, '9m²の帆布'], ['outboard_motor', '船外機', 25, '推力900N・燃料3L/h'], ['anchor', 'いかり', 12, '流されないよう船を留める']]) P(id, n, 'boat_part', id === 'sail' ? 'cloth' : 'iron', [1, 0.2, 0.2], { shape: 'box', massOverride: mass, stack: 2, desc, obtain: '作業台で製作', use: '船に装備', anim: 'carry', sound: 'metal' });
+// 電気・水道・機械の設置物（家具として置き、配線・配管でつなぐ）
+const DEV = (id, name, mat, size, mass, kind, desc) => F(id, name, mat, size, mass, { kind, desc, use: '設置して配線・配管' });
+DEV('solar_panel', '太陽光パネル', 'glass', [1.7, 0.05, 1], 20, 'solar_panel', '330W・変換効率20%。日射・雲・雪・汚れで出力が変化');
+DEV('wind_turbine', '風車発電機', 'iron', [3.2, 6, 0.5], 150, 'wind_turbine', '定格1.5kW・ローター直径3.2m。風速3m/sで発電開始');
+DEV('water_wheel', '水車発電機', 'wood_oak', [2, 2, 1], 200, 'water_wheel', '川の流量×落差で発電（最大2kW）。機械の直接駆動にも使える');
+DEV('generator', 'エンジン発電機', 'iron', [0.7, 0.5, 0.5], 55, 'generator', '3kW・バイオ燃料1.1L/h');
+DEV('battery_bank', '蓄電池', 'iron', [0.6, 0.4, 0.3], 60, 'battery', '5kWh・最大2.5kW・効率92%');
+DEV('power_panel', '配電盤', 'iron', [0.4, 0.5, 0.12], 8, 'power_panel', '主幹ブレーカー32A・電力メーター・自動電力管理');
+DEV('electric_lamp', '電灯', 'glass', [0.2, 0.3, 0.2], 1, 'electric_lamp', '60W・約800lm');
+DEV('fridge', '冷蔵庫', 'iron', [0.6, 1.5, 0.65], 55, 'fridge', '庫内3℃をサーモスタットで保つ（120W）');
+DEV('freezer', '冷凍庫', 'iron', [0.6, 0.9, 0.65], 40, 'freezer', '庫内−18℃（150W）');
+DEV('washing_machine', '洗濯機', 'iron', [0.6, 0.85, 0.6], 60, 'washing_machine', '500W・1回50L。衣類の汚れを落とす');
+DEV('electric_stove', '電気コンロ', 'iron', [0.6, 0.85, 0.6], 35, 'electric_stove', '2kW。料理の熱源');
+DEV('heater', '電気ヒーター', 'iron', [0.5, 0.6, 0.2], 6, 'heater', '1.5kWの暖房');
+DEV('air_conditioner', 'エアコン（冷房）', 'iron', [0.8, 0.3, 0.25], 30, 'air_conditioner', '消費900W・成績係数3で2.7kWの冷房');
+DEV('charger', '充電器', 'iron', [0.2, 0.1, 0.15], 1, 'charger', '電動工具のバッテリーを充電');
+DEV('well', '井戸', 'stone', [1.2, 0.8, 1.2], 600, 'well', '地下水面まで掘った井戸。手押しポンプ（深さ7mまで）か電動ポンプで汲む');
+DEV('river_intake', '取水口', 'iron', [0.5, 0.5, 0.5], 15, 'river_intake', '川や湖に置いて水を引く（濁りはろ過器で除去）');
+DEV('water_tank', '貯水タンク', 'wood_oak', [1.2, 1.4, 1.2], 120, 'water_tank', '1000L。高い所に置くほど水圧が上がる。雨水も集まる');
+DEV('hand_pump', '手押しポンプ', 'iron', [0.3, 1.1, 0.3], 25, 'hand_pump', '1回で約10L');
+DEV('water_pump', '電動ポンプ', 'iron', [0.4, 0.3, 0.3], 18, 'water_pump', '750W・揚程約25m。水位センサーで自動運転');
+DEV('sink', '流し台と蛇口', 'stone', [1, 0.85, 0.55], 40, 'sink', '毎分8L。蛇口を回して水を出す');
+DEV('shower', 'シャワー', 'iron', [0.9, 2.1, 0.9], 25, 'shower', '毎分10L。給湯器につなぐとお湯が出る');
+DEV('bathtub', '浴槽', 'stone', [1.6, 0.55, 0.75], 90, 'bathtub', '200L。入浴で汚れと疲労が取れる');
+DEV('sprinkler', '自動散水機', 'iron', [0.2, 0.3, 0.2], 1.5, 'sprinkler', '半径6mの畑に散水。タイマー・センサーで制御');
+DEV('water_filter', 'ろ過器', 'iron', [0.3, 0.6, 0.3], 12, 'water_filter', '砂と木炭のろ過で濁りを除去');
+DEV('water_heater', '給湯器', 'iron', [0.5, 1, 0.5], 40, 'water_heater', '100L・2kW');
+DEV('drain', '排水口', 'iron', [0.3, 0.1, 0.3], 3, 'drain', '使った水を地中へ流す');
+for (const [id, n, size, mass, desc] of [['sawmill_machine', '自動製材機', [2.5, 1.2, 1], 300, '丸太を自動で板材・角材に'], ['crusher', '粉砕機', [1, 1.4, 1], 250, '石を砂利と砂に、鉱石を選鉱'], ['grain_mill', '製粉機', [1, 1.2, 1], 150, '穀物を粉に'], ['auto_miner', '自動採掘機', [1.5, 2, 1.5], 400, '真下を少しずつ掘り、出た素材を出力'], ['auto_harvester', '自動収穫機', [1.2, 1, 1.2], 200, '半径8mの熟した作物を収穫し再び植える'], ['packer', '自動梱包機', [1, 1, 1], 120, '10個ずつ梱包箱に詰める'], ['conveyor', 'ベルトコンベア（2m）', [0.6, 0.4, 2], 40, '毎秒0.5mで物を運ぶ'], ['sorter', '自動仕分け機', [1, 0.8, 1], 60, '種類で左右に振り分け'], ['warehouse', '自動倉庫', [2, 2.5, 2], 250, '近くの物を自動で取り込み在庫を管理']]) F(id, n, 'iron', size, mass, { kind: id === 'warehouse' ? 'warehouse' : 'machine', desc, use: '駆動源を選んで運転' });
+for (const [id, n, desc] of [['item_sensor', '物体センサー', 'コンベア上の物を検知'], ['light_sensor', '照度センサー', '日の明るさで反応'], ['temp_sensor', '温度センサー', '気温で反応'], ['level_sensor', '水位センサー', 'タンクの水位で反応'], ['timer', 'タイマー', '設定した時刻の間ON'], ['switch', 'スイッチ', '手動でON/OFF'], ['controller', '制御装置', 'センサーの信号で機械・機器を制御']]) { F(id, n, 'iron', [0.15, 0.2, 0.1], 0.5, { kind: 'sensor', desc, use: '制御装置で機械とつなぐ' }); DEFS[DEFS.length - 1].sensor = id.replace('_sensor', ''); }
+for (const [id, n, mass, desc] of [['motor_small', '小型モーター（0.75kW）', 12, '誘導モーター・同期1500rpm'], ['motor_large', '大型モーター（3.7kW）', 38, '誘導モーター・同期1500rpm'], ['engine_small', '小型エンジン（4kW）', 30, 'バイオ燃料1.4L/h']]) P(id, n, 'machine_part', 'iron', [0.4, 0.3, 0.3], { shape: 'box', massOverride: mass, stack: 4, desc, obtain: '銅線・鉄から製作', use: '機械の駆動源', anim: 'carry', sound: 'metal' });
+for (const [id, n, mass] of [['vehicle_pickup', '軽トラック（組立キット）', 850], ['vehicle_van', 'キャンピングバン（組立キット）', 1900], ['vehicle_tractor', 'トラクター（組立キット）', 2200], ['vehicle_snowmobile', 'スノーモービル（組立キット）', 260], ['boat_rowboat', '手漕ぎボート', 120], ['boat_sailboat', '小型帆船', 350], ['boat_motorboat', '船外機付きボート', 280]]) P(id, n, 'vehicle', 'iron', [2, 1, 1], { shape: 'box', massOverride: mass, stack: 1, desc: `${n}。作業台で製作してその場に置く`, obtain: '作業台で製作', use: '乗る・運転する', anim: 'drive', sound: 'engine' });
+T('chainsaw', 'チェーンソー', 'iron', [0.8, 0.25, 0.2], 5.5, { dur: 3000, speed: 4, sharp: 1, jobs: ['fell', 'cut', 'split'], desc: '伐採・切断（作業専用）。バイオ燃料を使う。振動12m/s²・105dB', obtain: '小型エンジンと鉄から製作', anim: 'chainsaw', sound: 'chainsaw' });
+T('drill', '電動ドリル', 'iron', [0.25, 0.25, 0.08], 1.6, { dur: 4000, speed: 2.5, jobs: ['screw', 'nail', 'assemble'], desc: 'ネジ締め・穴あけ（作業専用）。充電式バッテリー。振動3m/s²', obtain: '銅線・鉄から製作', anim: 'drill', sound: 'drill' });
+
 export const ITEMS = Object.fromEntries(DEFS.map((x) => {
   const m = MATERIALS[x.material];
   const vol = x.size[0] * x.size[1] * x.size[2] * (x.shape === 'cyl' || x.shape === 'rope' ? Math.PI / 4 : x.shape === 'sphere' ? Math.PI / 6 : 1) * (x.fill ?? 1);

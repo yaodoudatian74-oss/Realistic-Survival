@@ -3,11 +3,14 @@ import { ITEMS, DRIED_MAP } from './items.js';
 import { stepFurnace, RECIPES, FUELS } from './crafting.js';
 import { Body } from './body.js';
 import { CookSession, ageFood } from './food.js';
+import { DEVICES } from './power.js';
+import { FIXTURES } from './plumbing.js';
+import { newMachine } from './machines.js';
 import { clamp } from '../core/rng.js';
 import { CELL, SIZE, idx } from './world.js';
 
-const SLOT_COUNTS = { drawers: 3, shelf: 4, cupboard: 3, icebox: 2 };
-const SLOT_CAP = { drawers: 6, shelf: 5, cupboard: 6, icebox: 6 };
+const SLOT_COUNTS = { drawers: 3, shelf: 4, cupboard: 3, icebox: 2, fridge: 3, freezer: 2 };
+const SLOT_CAP = { drawers: 6, shelf: 5, cupboard: 6, icebox: 6, fridge: 8, freezer: 8 };
 export function initFurniture(kind) {
   const f = { kind };
   if (SLOT_COUNTS[kind]) f.slots = Array.from({ length: SLOT_COUNTS[kind] }, () => ({ open: kind === 'shelf', items: [] }));
@@ -28,6 +31,15 @@ export function initFurniture(kind) {
   if (kind === 'drying_rack') f.items = [];
   if (kind === 'campfire' || kind === 'kitchen_stove') Object.assign(f, { lit: false, fuelKg: 0, fuelType: 'firewood', temp: 15, damper: 0.5, cook: null });
   if (kind === 'smoker' || kind === 'quern' || kind === 'churn') f.busy = 0;
+  // 第76章：電気機器
+  if (DEVICES[kind]) Object.assign(f, { power: kind, on: !['electric_lamp', 'heater', 'air_conditioner', 'electric_stove', 'generator', 'washing_machine'].includes(kind) });
+  if (kind === 'battery') f.power = 'battery', f.wh = 2500;
+  if (kind === 'fridge' || kind === 'freezer') Object.assign(f, { temp: 20, setT: kind === 'fridge' ? 3 : -18, compressor: false });
+  if (kind === 'generator') f.fuel = 0;
+  // 第77章：水道設備
+  if (FIXTURES[kind]) { f.water = kind; if (FIXTURES[kind].role === 'tank') f.liters = 0; if (FIXTURES[kind].role === 'tap') f.open = kind === 'sprinkler' ? 0 : 0; }
+  if (kind === 'washing_machine') f.cycle = 0;
+  if (kind === 'warehouse') f.items = {};
   return f;
 }
 
@@ -42,6 +54,8 @@ export class FurnitureSystem {
     if (!sim.settings.infiniteItems) sim.removeItem(itemId, 1);
     const x = sim.player.x + Math.sin(sim.player.yaw) * 1.6, z = sim.player.z - Math.cos(sim.player.yaw) * 1.6;
     const e = this.E.spawn(itemId, x, sim.player.y + 0.5, z, { yaw: sim.player.yaw, f: initFurniture(it.furniture) });
+    if (it.furniture === 'machine') Object.assign(e.f, newMachine(MACHINE_OF[itemId]));
+    if (it.furniture === 'sensor') Object.assign(e.f, { sensor: it.sensor, threshold: 20, from: 6, to: 18, on: false });
     e.y = this.E.supportHeight(e) + this.E.halfHeight(e);
     return { ok: true, entity: e };
   }
@@ -98,6 +112,7 @@ export class FurnitureSystem {
   }
   addFuel(e) {
     const inv = this.sim.inventory;
+    if (e.f.power === 'generator' || e.f.machine) { if (!inv.biodiesel) return { ok: false, reason: 'バイオ燃料がありません' }; this.sim.removeItem('biodiesel', 1); e.f.fuel = (e.f.fuel ?? 0) + 1; return { ok: true, msg: `燃料を1L補給（${e.f.fuel.toFixed(1)}L）` }; }
     const id = ['coal', 'firewood', 'branch'].find((k) => inv[k]?.count > 0);
     if (!id) return { ok: false, reason: '燃料（石炭・薪・枝）がありません' };
     const n = Math.min(inv[id].count, id === 'branch' ? 4 : 3);
@@ -173,6 +188,18 @@ export class FurnitureSystem {
           for (const it of f.items) it.dry = clamp(it.dry + (sunF * 0.08 + w.windSpeed * 0.004) * hours, 0, 1);
           break;
         }
+        case 'fridge': case 'freezer': {
+          // サーモスタット：設定温度+1℃で圧縮機ON、−1℃でOFF。冷却能力 = 消費電力 × 成績係数2
+          const UA = 0.8, C = 60000, cool = f.compressor && f.powered ? DEVICES[f.kind].w * 2 : 0;
+          f.temp += (UA * (amb - f.temp) - cool) * dt / C; f.temp = Math.max(f.temp, f.setT - 3);
+          if (f.temp > f.setT + 1) f.compressor = true; else if (f.temp < f.setT - 1) f.compressor = false;
+          for (const s of f.slots) for (const id of s.items) { const it = sim.entities.byId(id); if (it) { it.temp = f.temp; ageFood(it, it.item, dt / 86400, f.temp, 0.6); } }
+          break;
+        }
+        case 'washing_machine': if (f.cycle > 0 && f.powered) { f.cycle = Math.max(0, f.cycle - dt); if (f.cycle === 0) { for (const g of sim.wardrobe.worn) { g.dirt = 0; } f.done = true; } } break;
+        case 'electric_stove': f.lit = f.on && f.powered; if (e._cook) { const c = e._cook, pw = c.power; c.power = f.lit ? c.power : 0; for (let t = 0; t < dt; t += 5) c.step(Math.min(5, dt - t), amb); c.power = pw; } break;
+        case 'charger': if (f.powered) for (const k of ['drill']) { const st = sim.inventory[k]; if (st && Math.hypot(sim.player.x - e.x, sim.player.z - e.z) < 5) { st.charge = Math.min(1, (st.charge ?? 0) + dt / 3600); f.charging = st.charge < 1; } } break;
+        case 'warehouse': sim.factory.absorb(e); break;
         case 'lamp': if (f.lit) { f.oilH -= hours; if (f.oilH <= 0) { f.oilH = 0; f.lit = false; } } break;
         case 'clock': if (f.springH > 0) { f.springH -= hours; f.shown = sim.time.t; } break; // 止まると針も止まる
         case 'barrel': {
@@ -214,11 +241,12 @@ export class FurnitureSystem {
     }
   }
   // 照明・暖房の一覧（描画用）
-  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (['stove', 'furnace', 'campfire', 'kitchen_stove'].includes(e.f.kind) && e.f.lit)); }
+  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (e.f.power === 'electric_lamp' && e.f.on && e.f.powered) || (['stove', 'furnace', 'campfire', 'kitchen_stove'].includes(e.f.kind) && e.f.lit)); }
   // 料理：熱源の上の調理（第68章）
   startCooking(e, ware) { e._cook = new CookSession(ware); e._cook.power = 0.5; return e._cook; }
 }
 export { FUELS };
+const MACHINE_OF = { sawmill_machine: 'sawmill', crusher: 'crusher', grain_mill: 'grain_mill', auto_miner: 'auto_miner', auto_harvester: 'auto_harvester', packer: 'packer', conveyor: 'conveyor', sorter: 'sorter' };
 // 干し台で乾かすと変化する物（第69章の乾燥保存にも使用）
 export const DRIED = { fiber: 'hay', ...DRIED_MAP };
-export function stovePower(f) { return f.lit ? (f.kind === 'campfire' ? 5000 : 2000 + 6000 * (f.damper ?? 0.4)) : 0; }
+export function stovePower(f) { if (f.kind === 'electric_stove' || f.power === 'electric_stove') return f.on && f.powered ? 2000 : 0; if (f.power === 'heater') return f.on && f.powered ? 1500 : 0; if (f.power === 'air_conditioner') return f.on && f.powered ? -2700 : 0; return f.lit ? (f.kind === 'campfire' ? 5000 : 2000 + 6000 * (f.damper ?? 0.4)) : 0; }

@@ -40,7 +40,7 @@ test('第94章: アイテムは80種以上、必須情報を持ち、名前・�
     for (const k of ['id', 'name', 'desc', 'material', 'size', 'mass', 'density', 'maxDurability', 'obtain', 'physics', 'model', 'textureHint', 'sync']) assert.ok(it[k] != null && it[k] !== '', `${it.id}.${k}`);
     assert.ok(it.mass > 0, it.id);
     assert.ok(!names.has(it.name), `名前重複 ${it.name}`); names.add(it.name);
-    const sig = `${it.cat}|${it.material}|${it.size}|${it.nutrient ?? ''}|${it.metal ?? ''}|${it.crop ?? ''}|${it.fruit ?? ''}|${it.fish ?? ''}|${it.fat ?? ''}|${it.micron ?? ''}|${it.dish ?? ''}|${it.garment ?? ''}|${it.fabric ?? ''}|${it.preserve ?? ''}|${it.grain ?? ''}|${it.ware ?? ''}|${it.flavor ?? ''}|${it.clo ?? ''}|${it.mass}|${it.furniture ?? ''}|${it.species ?? ''}|${it.jobs ?? ''}|${it.calories ?? ''}`;
+    const sig = `${it.cat}|${it.material}|${it.size}|${it.nutrient ?? ''}|${it.metal ?? ''}|${it.crop ?? ''}|${it.fruit ?? ''}|${it.fish ?? ''}|${it.fat ?? ''}|${it.micron ?? ''}|${it.dish ?? ''}|${it.garment ?? ''}|${it.fabric ?? ''}|${it.preserve ?? ''}|${it.grain ?? ''}|${it.ware ?? ''}|${it.flavor ?? ''}|${it.clo ?? ''}|${it.sensor ?? ''}|${it.mass}|${it.furniture ?? ''}|${it.species ?? ''}|${it.jobs ?? ''}|${it.calories ?? ''}`;
     assert.ok(!sigs.has(sig), `物性重複 ${it.id}`); sigs.add(sig);
   }
   for (const it of v.filter((x) => x.cat === 'tool')) assert.ok(it.toolOnly && it.jobs.length, `${it.id} は作業専用`);

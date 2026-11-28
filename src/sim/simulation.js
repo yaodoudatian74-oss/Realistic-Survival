@@ -20,6 +20,11 @@ import { AnimalSystem } from './animals.js';
 import { FishingSystem } from './fishing.js';
 import { Wardrobe } from './clothing.js';
 import { ageFood, isUsable } from './food.js';
+import { PowerSystem } from './power.js';
+import { PlumbingSystem } from './plumbing.js';
+import { FactorySystem } from './machines.js';
+import { VehicleSystem } from './vehicles.js';
+import { Underground } from './underground.js';
 
 const SOIL_ITEM = ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'];
 const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt'];
@@ -50,6 +55,8 @@ export class Simulation {
     this.animals = new AnimalSystem(this);
     this.fishing = new FishingSystem(this);
     this.wardrobe = new Wardrobe();
+    this.power = new PowerSystem(this); this.plumbing = new PlumbingSystem(this); this.factory = new FactorySystem(this); this.vehicles = new VehicleSystem(this); this.underground = new Underground(this);
+    this.vehicleInput = {};
     let gid = 1; for (const [type, fabric] of [['undershirt', 'cotton'], ['shirt', 'cotton'], ['pants', 'canvas'], ['socks', 'wool'], ['boots', 'felt']]) this.wardrobe.wear({ id: gid++, type, fabric, item: `garment_${type}_${fabric}` });
     this._indoorVersion = -1;
     this.changes = { dug: 0, filled: 0, felled: 0, planted: 0 };
@@ -119,6 +126,7 @@ export class Simulation {
     this.entities.step(Math.min(realDt, 0.25)); // 物体の物理は実時間で計算
     this._realDt = Math.min(realDt, 0.25);
     this.fishing.step(this._realDt);
+    this.vehicles.step(this._realDt, this.vehicleInput);
     this.simulate(dt, playerState, false);
   }
   simulate(dt, playerState = {}, statistical = false) {
@@ -148,6 +156,11 @@ export class Simulation {
     this.indoor.step(dt);
     this.furniture.step(dt);
     this.farm.step(dt);
+    this.factory.step(dt, this._realDt);
+    this.power.step(dt);
+    this.plumbing.step(dt);
+    this.underground.step(dt);
+    for (const e of this.entities.list) if (e.f?.machine && e.f.power) { e.f.powered = !!e.f.powered; e.f.voltage = e.f.voltage ?? 230; }
     this.animals.step(dt, statistical ? Math.min(dt, 2) : (this._realDt ?? 0.1));
     if (this.time.t - this.lastPlantRebuild > 3600 * 6) { this.plants.prune(); this.plants.rebuildCanopy(); this.lastPlantRebuild = this.time.t; this._pbc = null; }
     // 身体
@@ -294,6 +307,7 @@ export class Simulation {
     this.addItem(out, n);
     // 家具はその場で組み立てて設置（重くて背負えないため）
     if (ITEMS[out].cat === 'furniture') { const pl = this.furniture.place(out); return { ok: true, minutes: Math.round(dur / 60), placed: pl.ok }; }
+    if (ITEMS[out].cat === 'vehicle') { this.removeItem(out, 1); const [x, z] = [this.player.x + Math.sin(this.player.yaw) * 4, this.player.z - Math.cos(this.player.yaw) * 4]; const v = this.vehicles.spawn(out.replace(/^(vehicle|boat)_/, ''), x, z, this.player.yaw); return { ok: true, minutes: Math.round(dur / 60), vehicle: v }; }
     return { ok: true, minutes: Math.round(dur / 60) };
   }
   // 製材：丸太の実体を作業台の近くで角材・板材・柱に切り出す（第58章 木材切断）

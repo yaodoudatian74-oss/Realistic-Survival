@@ -96,8 +96,8 @@ export class IndoorSystem {
     const ach = 0.3 + leaky * 0.25 + glassOpen * 4 + doorsOpen * 6;
     const Hvent = AIR_RHO * AIR_CP * V * ach / 3600;
     // 熱の発生：ストーブ・ランプ・人・日射
-    const stove = furn.filter((e) => ['stove', 'kitchen_stove', 'campfire'].includes(e.f.kind)).reduce((s, e) => s + stovePower(e.f), 0);
-    const lamps = furn.filter((e) => e.f.kind === 'lamp' && e.f.lit);
+    const stove = furn.filter((e) => ['stove', 'kitchen_stove', 'campfire', 'electric_stove', 'heater', 'air_conditioner'].includes(e.f.kind)).reduce((s, e) => s + stovePower({ ...e.f, kind: e.f.kind }), 0);
+    const lamps = furn.filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (e.f.power === 'electric_lamp' && e.f.on && e.f.powered));
     const playerIn = this.roomAt(this.sim.player.x, this.sim.player.z, this.sim.player.y - 1.6) === r;
     const irr = Math.max(0, Math.sin(sun.altitude)) * 800 * (1 - w.cloudCover * 0.75);
     const solar = glassClean * irr * 0.5;
@@ -112,7 +112,7 @@ export class IndoorSystem {
     const outdoorDb = Math.max(30 + w.windSpeed * 2, w.precip > 0.05 ? 45 + w.precip * 25 : 0, w.sandstorm ? 75 : 0, w.lightningFlash > 0 ? 90 : 0);
     const TLcomp = tlArea ? -10 * Math.log10(tl / tlArea) : 0;
     const noise = Math.max(20, outdoorDb - TLcomp);
-    return { area, V, UA, Hvent, ach, gains, H, C, Tout, lux, RT60, noise, outdoorDb, glass, leaky, stove: stove > 0, lamps: lamps.length, finished, solar };
+    return { area, V, UA, Hvent, ach, gains, H, C, Tout, lux, RT60, noise, outdoorDb, glass, leaky, stove: stove > 0, cooling: stove < 0, lamps: lamps.length, finished, solar };
   }
   step(dt) {
     if (!this.rooms.length) return;

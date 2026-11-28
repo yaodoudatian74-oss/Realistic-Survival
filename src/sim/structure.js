@@ -13,6 +13,7 @@ const G = 9.81, SF = 2; // 安全率
 // kind: found/post/beam/floor/wall/roof/brace。sec: 断面（m）。t: パネル厚。racking: 水平耐力(kN)
 export const PARTS = {
   found_stone: { kind: 'found', name: '束石基礎（木造向け）', mat: 'stone', dims: [0.8, 0.4, 0.8], recipe: { stone_block: 16, gravel: 4 }, steps: ['survey', 'level', 'transport', 'foundation', 'cure'] },
+  dock:        { kind: 'found', name: '船着き場（杭桟橋）', mat: 'wood_oak', dims: [2, 0.25, 2], recipe: { plank_oak: 10, beam_oak: 4 }, steps: ['transport', 'foundation'], dock: true },
   found_slab:  { kind: 'found', name: '石の土間基礎（石・レンガ造向け）', mat: 'stone', dims: [2, 0.3, 2], recipe: { stone_block: 50, gravel: 12 }, steps: ['survey', 'level', 'transport', 'foundation', 'cure'] },
   post_pine:   { kind: 'post', name: '柱（マツ12cm角）', mat: 'wood_pine', sec: 0.12, recipe: { post_pine: 1 }, fasteners: 8 },
   post_oak:    { kind: 'post', name: '柱（ナラ15cm角）', mat: 'wood_oak', sec: 0.15, recipe: { post_oak: 1 }, fasteners: 8 },
@@ -350,7 +351,7 @@ export class StructureSystem {
     if (spec.kind === 'post') { delete p.cx; delete p.cz; delete p.side; } else { delete p.vx; delete p.vz; }
     if (!['wall', 'beam', 'brace'].includes(spec.kind)) delete p.side;
     p.y = this.baseY({ ...p, lv: 0 }) + p.lv * STORY;
-    if (spec.kind === 'found') p.y = this.sim.world.height[idx(clamp(p.cx, 0, SIZE - 1), clamp(p.cz, 0, SIZE - 1))];
+    if (spec.kind === 'found') { const fi = idx(clamp(p.cx, 0, SIZE - 1), clamp(p.cz, 0, SIZE - 1)); p.y = this.sim.world.height[fi] + (spec.dock ? this.sim.water.depth[fi] + 0.15 : 0); }
     if (spec.kind === 'roof') p.y = this.baseY({ ...p, lv: 0 }) + p.lv * STORY; // 天端 = y + STORY
     return p;
   }

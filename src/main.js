@@ -17,6 +17,10 @@ import { COOKWARE, CUTS, isUsable } from './sim/food.js';
 import { DISH_ID } from './sim/items.js';
 import { FABRICS, GARMENTS, garmentProps, wash as washGarment, repair as repairGarment } from './sim/clothing.js';
 import { LIFESTYLES, applyLifestyle } from './sim/lifestyle.js';
+import { DEVICES as POWER_DEVICES } from './sim/power.js';
+import { FIXTURES as PLUMB } from './sim/plumbing.js';
+import { MACHINES, DRIVES, PART_NAMES } from './sim/machines.js';
+import { VEHICLE_TYPES, BOAT_TYPES } from './sim/vehicles.js';
 
 const $ = (s) => document.querySelector(s);
 const storage = typeof indexedDB !== 'undefined' ? new IDBStorage() : new MemoryStorage();
@@ -93,6 +97,10 @@ function frontPos(d) { return [sim.player.x + Math.sin(sim.player.yaw) * d, sim.
 function feetY() { return sim.player.y - 1.65; }
 function groundAt(x, z) {
   const i = idx(clamp((x / CELL) | 0, 0, SIZE - 1), clamp((z / CELL) | 0, 0, SIZE - 1));
+  // 地下：空洞セルの床。岩盤セルへは進めない
+  const U = sim.underground, f0 = feetY();
+  if (U.isOpen(i) && f0 > U.floorY[i] - 1 && f0 < U.floorY[i] + 2.6 && f0 < sim.world.height[i] - 1) return U.floorY[i] + U.water[i] * 0.3;
+  if (U.inside && !U.isOpen(i) && f0 < sim.world.height[i] - 1) return Infinity;
   let g = sim.heightAt(x, z) + sim.weather.snowDepth(i) * 0.7 - sim.soil.footprint[i];
   const s = sim.structure.surfaceAt(x, z, feetY() + 0.4); // 床・基礎の上を歩ける（段差40cmまで）
   if (s != null && s > g) g = s;
@@ -102,6 +110,8 @@ function groundAt(x, z) {
 
 function updatePlayer(dt) {
   const p = sim.player, s = sim.settings;
+  if (sim.vehicles.driving) { sim.vehicleInput = { throttle: (keys.has('KeyW') || touch.move.y < -0.3) ? 1 : 0, brake: (keys.has('KeyS') || touch.move.y > 0.3) ? 1 : 0, steer: (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + touch.move.x, reverse: keys.has('KeyR'), oars: true }; const v = sim.vehicles.driving; if (sim.settings.cameraShake) bobT += dt * Math.abs(v.v); audio.enabled && !v.boat && audio.engine('veh' + v.id, [v.x, v.y, v.z], v.rpm, v.throttle); return; }
+  sim.underground.inside = sim.underground.playerInside(p);
   let mx = 0, mz = 0;
   if (keys.has('KeyW')) mz += 1; if (keys.has('KeyS')) mz -= 1; if (keys.has('KeyA')) mx -= 1; if (keys.has('KeyD')) mx += 1;
   mx += touch.move.x; mz += -touch.move.y;
@@ -143,6 +153,8 @@ function updatePlayer(dt) {
   p.onLadder = !!lad;
   if (lad && (keys.has('KeyW') || keys.has('Space') || touch.move.y < -0.5)) { p.y += 1.2 * dt; vy = 0; return; }
   if (lad && keys.has('KeyC')) { p.y -= 1.2 * dt; vy = 0; if (feetY() > ground + 0.1) return; }
+  // 地下室へ降りる・上がる
+  { const U = sim.underground, ci = U.cellOf(p.x, p.z); if (U.open[ci] === 3) { if (keys.has('KeyC') && feetY() > U.floorY[ci] + 0.1) { p.y = Math.max(U.floorY[ci] + 1.65, p.y - 1.5 * dt); vy = 0; return; } if (keys.has('Space') && U.inside) { p.y += 1.5 * dt; vy = 0; return; } } }
   // 潜水：Cで潜る。スタミナが減ると自動で浮上（溺れることはない）
   diving = inWater && keys.has('KeyC') && sim.body.stamina > 15;
   if (diving) sim.body.stamina = Math.max(0, sim.body.stamina - dt * 6);
@@ -217,6 +229,50 @@ function contextActions() {
         if (f.kind === 'furnace') out.push([`炉 ${f.temp.toFixed(0)}℃${f.job ? `・${ITEMS[RECIPES[f.job.recipe].out[0]].name} ${(f.job.progress / RECIPES[f.job.recipe].time * 100).toFixed(0)}%` : ''}`, () => openCraft()]);
       }
       if (f.kind === 'workbench') out.push(['製作する', () => openCraft()]);
+      // ---- 電気・水道・機械（第74〜77章） ----
+      if (f.power) {
+        const D = POWER_DEVICES[f.power];
+        const st = D.role === 'gen' ? `発電 ${Math.round(f.output ?? 0)}W${f.power === 'generator' ? ` 燃料${(f.fuel ?? 0).toFixed(1)}L` : ''}` : f.power === 'battery' ? `残量 ${Math.round((f.soc ?? f.wh / 5000) * 100)}%` : f.power === 'power_panel' ? `発電${Math.round(f.genW ?? 0)}W 消費${Math.round(f.useW ?? 0)}W ${(f.amps ?? 0).toFixed(1)}A${f.tripped ? ' 遮断中' : ''}${f.shed ? ` 停止${f.shed}台` : ''} 累計${(sim.power.meter.genWh / 1000).toFixed(1)}kWh` : `${f.on ? 'ON' : 'OFF'}${f.on ? (f.powered ? ` ${Math.round(f.voltage ?? 0)}V` : ' 電力不足') : ''}`;
+        out.push([`${ITEMS[e.item].name}：${st}`, () => {}]);
+        if (D.role === 'load' || f.power === 'generator') out.push([f.on ? 'スイッチを切る' : 'スイッチを入れる', () => { f.on = !f.on; }]);
+        if (f.power === 'power_panel' && f.tripped) out.push(['ブレーカーを戻す', () => { f.tripped = false; }]);
+        if (f.power === 'generator') out.push(['燃料を入れる', () => res(F.addFuel(e), (r) => r.msg)]);
+        if (f.power === 'washing_machine') out.push([f.cycle > 0 ? `洗濯中 残り${Math.round(f.cycle / 60)}分` : '洗濯を始める（50L・45分）', () => { const tank = sim.plumbing.components().find((c) => c.includes(e))?.find((t) => t.f.water === 'water_tank' && t.f.liters > 50); if (!tank && !sim.settings.infiniteItems) return toast('水道（50L以上の貯水タンク）につないでください'); if (tank) tank.f.liters -= 50; f.on = true; f.cycle = 2700; toast('洗濯を始めた（電気が必要）'); }]);
+        if (f.power === 'electric_stove') out.push([e._cook ? '料理中' : '料理する', () => openCook(e)]);
+        out.push(['配線する（銅線）', () => linkMode('power', e)]);
+      }
+      if (f.water) {
+        const W = PLUMB[f.water];
+        out.push([`${ITEMS[e.item].name}${f.liters != null ? ` ${Math.round(f.liters)}L` : ''}${f.flow ? ` 流量${f.flow.toFixed(1)}L/分 ${(f.bar ?? 0).toFixed(2)}bar` : ''}${f.waterT ? ` ${f.waterT.toFixed(0)}℃` : ''}${f.turbidity > 0.1 ? ' 濁り' : ''}`, () => {}]);
+        if (W.role === 'tap') out.push([f.open ? `蛇口を閉める（${Math.round(f.open * 100)}%）` : '蛇口を開ける', () => { f.open = sim.settings.directControl ? (f.open >= 1 ? 0 : (f.open ?? 0) + 0.25) : (f.open ? 0 : 1); }]);
+        if (f.water === 'sink' && (f.flow > 0 || sim.settings.infiniteItems)) out.push(['水を飲む', () => { sim.body.drink(30); toast((f.turbidity ?? 0) > 0.1 ? '少し濁った水を飲んだ（ろ過器で透明になる）' : '水を飲んだ'); }]);
+        if ((f.water === 'shower' || f.water === 'bathtub') && f.flow > 0) out.push([f.water === 'bathtub' ? '入浴する' : 'シャワーを浴びる', () => { sim.body.dirt = 0; sim.body.fatigue = Math.max(0, sim.body.fatigue - 20); sim.catchUp(1200); toast('さっぱりした（汚れと疲労が取れた）'); }]);
+        if (f.water === 'hand_pump' || f.water === 'well') out.push(['ポンプを押す（約10L）', () => res(sim.plumbing.manualPump(e), (r) => `${r.liters}L汲み上げた${r.toTank ? '（タンクへ）' : ''}`)]);
+        if (f.water === 'water_pump') out.push([`自動運転 ${f.auto === false ? 'OFF' : 'ON'}`, () => { f.auto = f.auto === false; }]);
+        out.push(['配管する（鉄管）', () => linkMode('water', e)]);
+      }
+      if (f.machine) {
+        const P = f.parts;
+        out.push([`${MACHINES[f.type].name} ${f.on ? '運転' : '停止'}${f.overheat ? '（過熱停止）' : ''} ${Math.round(f.rpm)}rpm ${(f.torque ?? 0).toFixed(1)}Nm ${Math.round(f.temp)}℃ 潤滑${Math.round(f.lube * 100)}%${f.slip > 0.01 ? ` 滑り${Math.round(f.slip * 100)}%` : ''}`, () => {}]);
+        out.push([`駆動：${DRIVES[f.drive].name}`, () => { const ks = Object.keys(DRIVES); f.drive = ks[(ks.indexOf(f.drive) + 1) % ks.length]; f.power = DRIVES[f.drive].kind === 'motor' ? 'machine' : undefined; if (DRIVES[f.drive].kind === 'engine') f.fuel = f.fuel ?? 0; }]);
+        out.push([f.on ? '停止する' : '運転する', () => { f.on = !f.on; }]);
+        out.push([`摩耗 軸受${Math.round(P.bearing * 100)}% 歯車${Math.round(P.gear * 100)}% ベルト${Math.round(P.belt * 100)}% 軸${Math.round(P.shaft * 100)}%`, () => {}]);
+        if (sim.inventory.lubricant) out.push(['注油する', () => { sim.factory.lubricate(f); sim.removeItem('lubricant', 1); toast('注油した'); }]);
+        for (const [part, item] of [['bearing', 'bearing'], ['belt', 'v_belt'], ['gear', 'gearbox'], ['shaft', 'drive_shaft']]) if (P[part] > 0.3 && sim.inventory[item]) out.push([`${PART_NAMES[part]}を交換`, () => { sim.factory.replacePart(f, part); sim.removeItem(item, 1); sim.catchUp(1800); toast(`${PART_NAMES[part]}を新品に交換した`); }]);
+        if (DRIVES[f.drive].kind === 'engine') out.push([`燃料を入れる（${(f.fuel ?? 0).toFixed(1)}L）`, () => res(F.addFuel(e), (r) => r.msg)]);
+        if (DRIVES[f.drive].kind === 'manual') out.push(['ハンドルを回す（10秒）', () => { f.cranking = true; setTimeout(() => { f.cranking = false; }, 10000); sim.body.fatigue += 2; }]);
+        if (f.type === 'sawmill') out.push([`製品：${{ plank: '板材', beam: '角材', post: '柱材' }[f.product ?? 'plank']}`, () => { const o = ['plank', 'beam', 'post']; f.product = o[(o.indexOf(f.product ?? 'plank') + 1) % 3]; }]);
+        if (f.type === 'sorter') out.push([`仕分け：${f.filter ? (ITEMS[f.filter]?.name ?? f.filter) : 'すべて右'}`, () => { const o = [null, 'lumber', 'raw', 'food', 'metal']; f.filter = o[(o.indexOf(f.filter ?? null) + 1) % o.length]; }]);
+        if (f.outputId) out.push([`生産目標：${ITEMS[f.outputId]?.name} ${sim.factory.targets[f.outputId] ?? '上限なし'}（在庫${sim.factory.stock[f.outputId] ?? 0}）`, () => { const t = sim.factory.targets; t[f.outputId] = t[f.outputId] == null ? 50 : t[f.outputId] >= 500 ? undefined : t[f.outputId] * 2; }]);
+        out.push(['向きを変える', () => { e.yaw += Math.PI / 2; }]);
+        if (f.power) out.push(['配線する（銅線）', () => linkMode('power', e)]);
+      }
+      if (f.sensor) {
+        out.push([`${ITEMS[e.item].name}：${sim.factory.readSensor(e) ? 'ON' : 'OFF'}${f.sensor === 'timer' ? `（${f.from}時〜${f.to}時）` : f.sensor === 'switch' ? '' : `（しきい値${f.threshold}）`}`, () => { if (f.sensor === 'switch') f.on = !f.on; else if (f.sensor === 'timer') { f.from = (f.from + 1) % 24; } else f.threshold = (f.threshold + 10) % 110; }]);
+        out.push(['機器と連携（制御）', () => linkMode('control', e)]);
+      }
+      if (f.kind === 'warehouse') out.push([`在庫：${Object.entries(f.items).slice(0, 6).map(([k, n]) => `${ITEMS[k]?.name}×${n}`).join(' ') || '空'}`, () => { for (const [k, n] of Object.entries(f.items)) sim.addItem(k, n); f.items = {}; toast('倉庫から取り出した'); }]);
+      if (f.kind === 'fridge' || f.kind === 'freezer') out.push([`庫内 ${f.temp.toFixed(1)}℃（設定${f.setT}℃）${f.powered ? '' : ' 停電中'}`, () => {}]);
       if (f.kind === 'campfire' || f.kind === 'kitchen_stove') { out.push(['燃料をくべる', () => res(F.addFuel(e), (r) => r.msg)]); out.push([f.lit ? '火を消す' : '火を入れる', () => toast(F.light(e))]); out.push([e._cook ? `料理中（${COOKWARE[e._cook.ware].name}）` : '料理する', () => openCook(e)]); }
       if (f.kind === 'tent' || f.kind === 'hammock') out.push([`${f.kind === 'tent' ? 'テント' : 'ハンモック'}で眠る（${sim.settings.wakeHour}時まで）`, () => { const q = F.sleepIn(e, sleepHoursUntilWake()); afterTimeSkip(); toast(`ぐっすり眠った（睡眠の質 ${(q * 100).toFixed(0)}%）`); }]);
       if (f.kind === 'smoker' || f.kind === 'quern' || f.kind === 'churn' || f.kind === 'kitchen_stove') out.push(['製作（この設備を使うレシピ）', () => openCraft()]);
@@ -238,6 +294,10 @@ function contextActions() {
       if (sim.inventory.rope) { const post = [...sim.structure.parts.values()].find((p) => (p.kind === 'beam' || p.kind === 'post') && Math.hypot(sim.structure.centerOf(p)[0] - e.x, sim.structure.centerOf(p)[2] - e.z) < 2.5); if (post && m < 200) out.push(['ロープで吊るす', () => { const [x, , z] = sim.structure.centerOf(post); const r = E.tie(e, { x, y: post.y + STORY, z }, 1.5); sim.removeItem('rope', 1); toast(`吊るした（張力 ${(r.tension / 1000).toFixed(2)}kN）`); }]); }
     }
   }
+  if (sim.inventory.chainsaw && sim.inventory.biodiesel && (sim.inventory.chainsaw.fuel ?? 0) < 0.5) out.push([`チェーンソーに給油（${(sim.inventory.chainsaw.fuel ?? 0).toFixed(2)}L）`, () => { sim.removeItem('biodiesel', 1); sim.inventory.chainsaw.fuel = 1; }]);
+  vehicleActions(out);
+  undergroundActions(out);
+  if (sim.vehicles.driving) return out.slice(0, 12);
   // ---- 畑・果樹（第62・63章） ----
   const [fx, fz] = frontPos(1.6), F2 = sim.farm, inv = sim.inventory;
   const plot = F2.plotAt(fx, fz);
@@ -440,11 +500,64 @@ function sleepHoursUntilWake() { const now = sim.time.hour; let h = (sim.setting
 function toggleFreeCam() { if (view.freeCam) { view.freeCam = null; toast('自由カメラ終了'); } else { const p = sim.player; view.freeCam = { x: p.x, y: p.y + 1, z: p.z, yaw: p.yaw, pitch: p.pitch }; toast('自由カメラ：WASDで移動、Space/Cで上下'); } }
 function togglePhoto() { const on = document.body.classList.toggle('photo'); $('#photo').classList.toggle('open', on); sim.settings.depthOfField = on ? $('#ph-dof').checked : sim.settings.depthOfField; }
 
+// ---- 配線・配管・制御の接続モード ----
+let link = null;
+function linkMode(kind, e) {
+  if (!link || link.kind !== kind) { link = { kind, a: e }; return toast(`${{ power: '配線', water: '配管', control: '制御の連携' }[kind]}：つなぐ先の機器で同じ操作をしてください`); }
+  if (link.a === e) { link = null; return toast('取り消しました'); }
+  const a = link.a; link = null;
+  if (kind === 'control') { const sensor = a.f.sensor ? a : e, target = a.f.sensor ? e : a; sim.factory.addRule(sensor.id, target.id); return toast(`${ITEMS[sensor.item].name} → ${ITEMS[target.item].name} を連携`); }
+  const S = kind === 'power' ? sim.power : sim.plumbing, item = kind === 'power' ? 'copper_wire' : 'iron_pipe', per = kind === 'power' ? 10 : 2;
+  const len = Math.hypot(a.x - e.x, a.y - e.y, a.z - e.z) * 1.15, need = Math.ceil(len / per);
+  if (!sim.settings.infiniteItems && (sim.inventory[item]?.count ?? 0) < need) return toast(`${ITEMS[item].name}が${need}本必要です`);
+  const r = S.connect(a, e); if (!r.ok) return toast(r.reason);
+  if (!sim.settings.infiniteItems) sim.removeItem(item, need);
+  workSound(kind === 'power' ? 'metal' : 'hammer');
+  toast(`${r.len.toFixed(1)}m ${kind === 'power' ? '配線' : '配管'}した（${ITEMS[item].name}×${need}）`);
+}
+// ---- 運転（第78・79章） ----
+function vehicleActions(out) {
+  const V = sim.vehicles, d = V.driving;
+  if (d) {
+    const T = VEHICLE_TYPES[d.type] ?? BOAT_TYPES[d.type];
+    out.push([d.boat ? `${T.name} ${(d.v * 3.6).toFixed(1)}km/h 喫水${(d.draft * 100).toFixed(0)}cm${d.swamped ? ' 浸水' : ''}${d.aground ? ' 座礁' : ''}${d.anchored ? ' 停泊中' : ''}` : `${T.name} ${(d.v * 3.6).toFixed(0)}km/h ${Math.round(d.rpm)}rpm ${d.gear}速 燃料${d.fuel.toFixed(1)}L 路面:${d.surface}(μ${(d.mu ?? 0).toFixed(2)})${d.wheelspin ? ' 空転' : ''}${d.sliding ? ' 横滑り' : ''}`, () => {}]);
+    out.push(['降りる', () => { V.exit(); sim.player.x += 2; toast('降りた'); }]);
+    if (d.boat && BOAT_TYPES[d.type].prop === 'sail') out.push([d.sail ? '帆を下ろす' : '帆を上げる', () => { d.sail = d.sail ? 0 : 1; }]);
+    if (d.boat) out.push([d.anchored ? 'いかりを上げる' : 'いかりを下ろす', () => { d.anchored = !d.anchored; }]);
+    if (VEHICLE_TYPES[d.type]?.bed && !d.v) out.push(['車中泊する', () => { const q = sim.furniture.sleepIn({ x: d.x, z: d.z, y: d.y, f: { kind: 'sofa' } }, sleepHoursUntilWake(), 0.5); afterTimeSkip(); toast(`車内で眠った（睡眠の質 ${(q * 100).toFixed(0)}%）`); }]);
+    return;
+  }
+  const v = V.nearest(sim.player.x, sim.player.z, 4);
+  if (!v) return;
+  const T = VEHICLE_TYPES[v.type] ?? BOAT_TYPES[v.type];
+  out.push([`${T.name}に乗る${v.boat ? '' : `（燃料${v.fuel.toFixed(1)}L・汚れ${Math.round(v.dirt * 100)}%）`}`, () => { V.enter(v); toast('W/Sで前後、A/Dで操舵、Eで降りる'); }]);
+  if ((v.fuel != null) && sim.inventory.biodiesel) out.push(['給油する（1L）', () => { sim.removeItem('biodiesel', 1); v.fuel += 1; }]);
+  const held = sim.entities.held(); if (held) out.push(['荷台に積む', () => res(V.load(v, sim.entities.mass(held), ITEMS[held.item].name), () => { sim.entities.remove(held); return '積み込んだ'; })]);
+  if (!v.boat) {
+    for (const [it, tt] of [['tire_road', 'road'], ['tire_mud', 'mud'], ['tire_snow', 'snow']]) if (sim.inventory[it]?.count >= 4) out.push([`${ITEMS[it].name}に交換`, () => { sim.removeItem(it, 4); v.tireType = tt; v.parts.tires = 0; sim.catchUp(3600); toast('タイヤを交換した'); }]);
+    if (sim.inventory.brake_pad && v.parts.brakes > 0.3) out.push(['ブレーキパッド交換', () => { sim.removeItem('brake_pad', 1); V.repair(v, 'brakes'); }]);
+    if (sim.inventory.lubricant && v.parts.oil > 0.3) out.push(['エンジンオイル交換', () => { sim.removeItem('lubricant', 1); V.repair(v, 'oil'); }]);
+    if (v.dirt > 0.1 && sim.inventory.bucket?.water > 5) out.push(['洗車する', () => { V.wash(v); sim.inventory.bucket.water -= 5; }]);
+  } else {
+    const dock = [...sim.structure.parts.values()].find((p) => p.type === 'dock' && Math.hypot(p.cx * CELL + 1 - v.x, p.cz * CELL + 1 - v.z) < 4);
+    if (dock && sim.inventory.rope) out.push([v.moored ? '係留をほどく' : 'ロープで係留する', () => { v.moored = v.moored ? null : dock.id; }]);
+  }
+}
+// ---- 地下（第85章） ----
+function undergroundActions(out) {
+  const U = sim.underground, p = sim.player, i = U.cellOf(p.x, p.z), depth = sim.world.baseHeight[i] - sim.world.height[i];
+  if (U.inside || depth > 4) out.push([`横穴を掘る（${U.inside ? '地下' : `竪穴の深さ${depth.toFixed(1)}m`}）`, () => { const r = U.digTunnel(p.x, p.z, p.yaw, U.inside ? U.floorY[i] : sim.world.height[i]); if (!r.ok) return toast(r.reason); sim.addItem(r.id, 1); workSound('dig'); sim.catchUp(1800); sim.body.fatigue += 3; toast(`横穴を掘った：${ITEMS[r.id].name}${r.reachedCave ? '　自然の洞窟につながった！' : ''}`); }]);
+  const room = sim.indoor.roomAt(p.x, p.z, feetY());
+  if (room && !U.isOpen(i)) out.push(['床下に地下室を掘る', () => { U.digBasement(Math.floor(p.x / CELL), Math.floor(p.z / CELL)); sim.addItem('loam', 4); sim.addItem('clay', 2); sim.catchUp(3600 * 4); toast('地下室を掘った（Cで降りる・Spaceで上がる）'); }]);
+  if (U.inside) { const env = U.envAt(i); out.push([`地下 ${env.temp.toFixed(1)}℃ 湿度${Math.round(env.humidity * 100)}%${U.water[i] > 0 ? ' 地下水' : ''}${U.stal[i] > 0 ? ' 鍾乳石' : ''}`, () => {}]); }
+}
+
 // ===== 操作 =====
 const actions = {
   dig() { workSound('dig'); const r = sim.dig(...frontPos(1.6)); toast(`掘削：${r.material} を入手${r.tool ? `（${ITEMS[r.tool].name}）` : '（素手・少量）'}`); view.updateTerrain(true); },
   fill() { const r = sim.fill(...frontPos(1.6)); toast(r ? `${r.material}で埋め戻しました` : '埋める土がありません'); view.updateTerrain(true); },
   fell() {
+    if (sim.vehicles.driving) { sim.vehicles.exit(); sim.player.x += 2; return toast('降りた'); }
     const [x, z] = frontPos(1.5); workSound('chop'); const r = sim.fellNearest(x, z, sim.player.yaw);
     if (!r) return toast('近くに伐採できる植物がありません');
     if (r.needTool) return toast('木を伐るには斧が必要です（石・枝・植物繊維で石斧を製作）');
@@ -515,7 +628,7 @@ function buildPartList() {
   $('#lv-label').textContent = `${build.lv + 1}階`;
 }
 
-const KEYMAP = { KeyN: 'nap', KeyJ: 'wardrobe', KeyO: 'freeCam', KeyI: 'photo', KeyL: 'callAnimals', KeyF: 'dig', KeyR: 'fill', KeyE: 'fell', KeyT: 'plant', KeyG: 'gather', KeyQ: 'eat', KeyX: 'drink', KeyZ: 'sleep', KeyB: 'wash', KeyV: 'view', KeyP: 'save', Escape: 'settings', Tab: 'build', KeyK: 'craft' };
+const KEYMAP = { KeyE: 'fell', KeyN: 'nap', KeyJ: 'wardrobe', KeyO: 'freeCam', KeyI: 'photo', KeyL: 'callAnimals', KeyF: 'dig', KeyR: 'fill', KeyE: 'fell', KeyT: 'plant', KeyG: 'gather', KeyQ: 'eat', KeyX: 'drink', KeyZ: 'sleep', KeyB: 'wash', KeyV: 'view', KeyP: 'save', Escape: 'settings', Tab: 'build', KeyK: 'craft' };
 const BUILD_KEYMAP = { KeyF: 'place', KeyE: 'work', KeyX: 'removePart' };
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;

@@ -120,6 +120,13 @@ export class BuildingRenderer {
         break;
       }
       case 'washtub': { const c = new THREE.Mesh(this.geo.cyl, m); c.scale.set(W, H, D); g.add(c); break; }
+      case 'solar_panel': { const pnl = this.box(W, 0.04, D, new THREE.MeshStandardMaterial({ color: 0x1a2a5a, metalness: 0.6, roughness: 0.15 }), 0, 0.6, 0); pnl.rotation.x = -0.6; g.add(pnl); B(0.05, 0.6, 0.05, 0, 0.3, 0, this.material('iron')); break; }
+      case 'wind_turbine': { B(0.25, H, 0.25, 0, 0, 0, this.material('iron')); const rotor = new THREE.Group(); rotor.position.set(0, H / 2, 0.3); for (let k = 0; k < 3; k++) { const bl = this.box(0.15, W / 2, 0.03, this.material('cloth'), 0, W / 4, 0); const arm = new THREE.Group(); arm.rotation.z = k * 2.094; arm.add(bl); rotor.add(arm); } g.add(rotor); g.userData.spin = rotor; g.userData.spinAxis = 'z'; break; }
+      case 'water_wheel': case 'machine': { B(W, H * 0.3, D, 0, -H * 0.35, 0, this.material('iron')); const wheel = new THREE.Group(); wheel.position.set(0, 0.1, 0); for (let k = 0; k < 8; k++) { const sp = this.box(0.06, Math.min(W, H) * 0.8, 0.06, dark, 0, 0, 0); sp.rotation.z = k * 0.785; wheel.add(sp); } g.add(wheel); g.userData.spin = wheel; g.userData.spinAxis = 'z'; if (f.machine) { const tc = Math.min(1, Math.max(0, ((f.temp ?? 20) - 40) / 60)); B(W * 0.3, 0.12, 0.02, W * 0.3, H * 0.2, D / 2 + 0.01, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.1 + tc, 0.6 - tc * 0.5, 0.1) })); } break; }
+      case 'water_tank': case 'well': { const c = new THREE.Mesh(this.geo.cyl, m); c.scale.set(W, H, D); c.castShadow = true; g.add(c); break; }
+      case 'electric_lamp': B(0.08, 0.05, 0.08, 0, H / 2, 0, this.material('iron')); { const bulb = new THREE.Mesh(this.geo.sph, f.on && f.powered ? new THREE.MeshBasicMaterial({ color: 0xfff4d0 }) : this.glassMat); bulb.scale.setScalar(0.15); g.add(bulb); } break;
+      case 'tent': { const c = this.material('cloth'); c.color.set(0x5a7a4a); const t = new THREE.Mesh(new THREE.ConeGeometry(W * 0.7, H, 4), c); t.rotation.y = 0.785; t.castShadow = true; g.add(t); break; }
+      case 'campfire': for (let k = 0; k < 6; k++) B(0.15, 0.12, 0.15, Math.cos(k) * 0.4, -H / 2 + 0.06, Math.sin(k) * 0.4, this.material('stone')); if (f.lit) { const fl = new THREE.Mesh(this.geo.sph, new THREE.MeshBasicMaterial({ color: 0xff8a2a })); fl.scale.set(0.35, 0.6, 0.35); g.add(fl); } break;
       default: B(W, H, D, 0, 0, 0);
     }
     return g;
@@ -148,6 +155,7 @@ export class BuildingRenderer {
       const m = this.meshByEnt.get(e.id); if (!m) continue;
       m.position.set(e.x, e.y, e.z); m.rotation.y = -(e.yaw ?? 0);
       if (!e.f && ITEMS[e.item].shape === 'cyl') m.children[0].rotation.x = e.roll ?? 0;
+      if (m.userData.spin) m.userData.spin.rotation.z += ((e.f.rpm ?? (e.f.power === 'water_wheel' ? (e.f.output > 0 ? 6 : 0) : 0)) / 60) * 2 * Math.PI * 0.016 * (e.f.type === 'conveyor' ? 0.2 : 1);
     }
     // ロープ（たるみ付き）
     for (const m of this.ropeGroup.children.slice()) this.ropeGroup.remove(m);

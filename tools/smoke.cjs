@@ -101,6 +101,19 @@ async function serveFiles(ctx) {
       await page.waitForTimeout(2500);
       await page.screenshot({ path: `${out}/screenshot-pc-avatar.png` });
       await page.keyboard.press('KeyV');
+      // フェーズ5：電力・機械・乗り物・船
+      const ind = await page.evaluate(() => {
+        const s = window.__wsg.sim, p = s.player, F = s.furniture;
+        const at = (id, dx, dz) => { const e = F.place(id).entity; e.x = p.x + dx; e.z = p.z + dz; e.y = s.heightAt(e.x, e.z) + s.entities.halfHeight(e); return e; };
+        const pv = at('solar_panel', 4, -4), bat = at('battery_bank', 5, -2), lamp = at('electric_lamp', 6, -4), wt = at('wind_turbine', 8, -8), saw = at('sawmill_machine', 4, 4);
+        for (const e of [bat, lamp, wt, saw]) s.power.connect(pv, e); lamp.f.on = true; bat.f.wh = 4000;
+        const car = s.vehicles.spawn('pickup', p.x - 4, p.z + 6, 0.5); car.engineOn = true;
+        for (let k = 0; k < 30; k++) s.step(0.1, {});
+        return { gen: Math.round(pv.f.output ?? 0), lamp: lamp.f.powered, saw: Math.round(saw.f.rpm), vehicles: s.vehicles.list.length, items: Object.keys(window.__wsg.sim.inventory).length };
+      });
+      console.log('industry:', JSON.stringify(ind));
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: `${out}/screenshot-pc-industry.png` });
       const fps = await page.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else r(n / 3); }; requestAnimationFrame(f); }));
       console.log('fps(swiftshader):', fps.toFixed(1));
       await page.evaluate(() => { const s = window.__wsg.sim; s.time.t += 86400 * 84 + 3600 * 10; s.weather.cloudCover = 0.95; s.weather.precip = 0.9; s.weather.pressure = 985; s.refreshAirTemp(); });
