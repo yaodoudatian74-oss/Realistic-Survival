@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b2a1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>WILD SURVIVAL GOD</title>
+<style>
+  :root { --panel: rgba(12,18,14,.62); --ink: #eef3ea; --accent: #9fd27a; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d130f; color: var(--ink); font: 12px/1.45 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; -webkit-user-select: none; user-select: none; touch-action: none; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .panel { position: fixed; background: var(--panel); padding: 8px 10px; border-radius: 8px; backdrop-filter: blur(4px); pointer-events: none; }
+  #hud-time { top: 8px; left: 8px; max-width: min(560px, 70vw); }
+  #hud-body { top: 8px; right: 8px; width: 170px; }
+  #hud-ground { bottom: 118px; left: 8px; right: 8px; font-size: 11px; }
+  #hud-inv { bottom: 90px; left: 8px; right: 8px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud-events { top: 120px; left: 8px; color: #ffd98a; background: none; }
+  .bar { display: inline-block; width: 90px; height: 7px; background: #0006; border-radius: 4px; vertical-align: middle; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  #actions { position: fixed; bottom: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; width: min(760px, 96vw); }
+  #actions button, #settings button { background: #21352a; color: var(--ink); border: 1px solid #4b6b52; border-radius: 6px; padding: 7px 9px; font: inherit; cursor: pointer; }
+  #actions button:active { background: #3c5a44; }
+  #actions kbd { opacity: .6; font-size: 10px; margin-left: 2px; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #fff9; pointer-events: none; }
+  #toast { position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%); background: var(--panel); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .3s; pointer-events: none; text-align: center; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  #settings { position: fixed; inset: 5vh 5vw; background: rgba(10,16,12,.95); border-radius: 12px; padding: 16px; overflow: auto; display: none; }
+  #settings.open { display: block; }
+  #settings h2 { margin: 0 0 8px; font-size: 16px; color: var(--accent); }
+  #settings h3 { margin: 14px 0 6px; font-size: 13px; }
+  #settings .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 4px 10px; }
+  #settings select, #settings input[type=number] { background: #1a261e; color: var(--ink); border: 1px solid #4b6b52; border-radius: 4px; padding: 4px; font: inherit; }
+  #gen-list { padding-left: 16px; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; background: #0d130f; text-align: center; }
+  #loading h1 { font-size: 28px; letter-spacing: .1em; margin: 0; color: var(--accent); }
+  @media (max-width: 640px) { #hud-body { width: 140px; font-size: 10px; } .bar { width: 60px; } #hud-time { font-size: 10px; max-width: 58vw; } #hud-ground { font-size: 10px; bottom: 132px; } #hud-inv { bottom: 106px; } }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="crosshair"></div>
+<div id="hud-time" class="panel"></div>
+<div id="hud-body" class="panel"></div>
+<div id="hud-events" class="panel"></div>
+<div id="hud-ground" class="panel"></div>
+<div id="hud-inv" class="panel"></div>
+<div id="actions">
+  <button data-act="dig">掘る<kbd>F</kbd></button>
+  <button data-act="fill">埋める<kbd>R</kbd></button>
+  <button data-act="fell">伐採<kbd>E</kbd></button>
+  <button data-act="gather">採取<kbd>G</kbd></button>
+  <button data-act="plant">植える<kbd>T</kbd></button>
+  <button data-act="eat">食べる<kbd>Q</kbd></button>
+  <button data-act="drink">飲む<kbd>X</kbd></button>
+  <button data-act="wash">洗う<kbd>B</kbd></button>
+  <button data-act="sleep">眠る<kbd>Z</kbd></button>
+  <button data-act="view">視点<kbd>V</kbd></button>
+  <button data-act="save">セーブ<kbd>P</kbd></button>
+  <button data-act="settings">設定<kbd>Esc</kbd></button>
+</div>
+<div id="toast"></div>
+<div id="settings">
+  <h2>設定 — WILD SURVIVAL GOD（シード <span id="seed-label"></span>）</h2>
+  <h3>リアル度（第97章）</h3>
+  <select id="set-level"></select>
+  <h3>個別設定（第99章）</h3>
+  <div class="grid" id="set-toggles"></div>
+  <h3>自然災害（個別にOFF可能・ケガは発生しません）</h3>
+  <div class="grid" id="set-disasters"></div>
+  <h3>時間・表示</h3>
+  <div class="grid">
+    <label>時間倍率（ゲーム秒/実秒） <input type="number" id="set-timescale" min="1" max="3600"></label>
+    <label>視野角 <input type="range" id="set-fov" min="50" max="110"></label>
+    <label>グラフィック <select id="set-graphics"><option value="auto">自動</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="ultra">最高（4Kテクスチャ）</option></select></label>
+    <label>植える種 <select id="set-seed"></select></label>
+  </div>
+  <h3>セーブ（第96章：1分ごとオートセーブ・5世代バックアップ）</h3>
+  <ul id="gen-list"></ul>
+  <button id="btn-export">書き出し（圧縮）</button>
+  <button id="btn-import">読み込み</button>
+  <button id="btn-dup">ワールド複製</button>
+  <input type="file" id="file-import" accept=".wsg,.json" hidden>
+  <h3>新しいワールド</h3>
+  <input type="number" id="new-seed" placeholder="シード（空欄でランダム）"> <button id="btn-new">生成</button>
+  <h3>操作</h3>
+  <p>PC：クリックで視点固定、WASD移動、Shift走る、Space跳ぶ。スマホ/タブレット：画面左をドラッグで移動（大きく倒すと走る）、右をドラッグで視点。</p>
+  <p><button data-act="settings">閉じる</button></p>
+</div>
+<div id="loading"><div><h1>WILD SURVIVAL GOD</h1><p>REALISTIC × 8 SURVIVAL ULTIMATE</p><p id="loading-msg">読み込み中…</p></div></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
