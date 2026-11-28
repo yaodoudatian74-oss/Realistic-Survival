@@ -80,6 +80,7 @@
   <button data-act="wardrobe">衣服<kbd>J</kbd></button>
   <button data-act="nap">昼寝<kbd>N</kbd></button>
   <button data-act="photo">写真<kbd>I</kbd></button>
+  <button data-act="multiplayer">通信</button>
   <button data-act="build">建築<kbd>Tab</kbd></button>
   <button data-act="craft">製作<kbd>K</kbd></button>
   <button data-act="view">視点<kbd>V</kbd></button>
@@ -99,6 +100,14 @@
 <div id="ward" class="side"><b>衣服（重ね着）</b> <button data-act="wardrobe">閉じる</button><div id="ward-body"></div></div>
 <div id="photo" class="side"><b>フォトモード</b><br>ピント距離 <input type="range" id="ph-focus" min="1" max="60" value="8"><br>露出補正 <input type="range" id="ph-exp" min="-2" max="2" step="0.1" value="0"><br>視野角 <input type="range" id="ph-fov" min="20" max="110" value="70"><br><label><input type="checkbox" id="ph-dof" checked>被写界深度</label> <label><input type="checkbox" id="ph-blur">モーションブラー</label><br><button id="ph-shot">撮影（PNG保存）</button> <button data-act="photo">終了</button></div>
 <div id="drops"></div><div id="underwater"></div>
+<div id="mp" class="side"><b>マルチプレイ（同じWi-Fi・最大8人・ログイン不要）</b> <button data-act="multiplayer">閉じる</button>
+  <div id="mp-status"></div>
+  名前 <input id="mp-name" value="プレイヤー" style="width:8em">
+  <div><button id="mp-host">ホストを開始</button><button id="mp-invite">招待を作成（1人ずつ）</button><button id="mp-read">コードを読む（カメラ／貼り付け）</button><button id="mp-leave">終了</button></div>
+  <p id="mp-label"></p><img id="mp-qr" style="display:none;image-rendering:pixelated;background:#fff;padding:4px;max-width:260px" alt="接続QRコード">
+  <textarea id="mp-code" rows="3" style="width:100%;font:10px monospace" placeholder="接続コード（WSG1:…）を貼り付け、またはここからコピー"></textarea>
+  <video id="mp-video" playsinline muted style="display:none;width:100%"></video><canvas id="mp-canvas" hidden></canvas>
+  <p>参加者の操作はホストが実行し、全員に同期されます。所持品はホストが管理するため重複しません。セーブはホストだけが行います。</p></div>
 <div id="toast"></div>
 <div id="settings">
   <h2>設定 — WILD SURVIVAL GOD（シード <span id="seed-label"></span>）</h2>
@@ -132,6 +141,8 @@
   <p><button data-act="settings">閉じる</button></p>
 </div>
 <div id="loading"><div><h1>WILD SURVIVAL GOD</h1><p>REALISTIC × 8 SURVIVAL ULTIMATE</p><p id="loading-msg">読み込み中…</p></div></div>
+<script src="vendor/qr/qrcode.js"></script>
+<script src="vendor/qr/jsQR.js"></script>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 <script type="module" src="src/main.js"></script>
 </body>

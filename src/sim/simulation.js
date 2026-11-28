@@ -57,6 +57,7 @@ export class Simulation {
     this.wardrobe = new Wardrobe();
     this.power = new PowerSystem(this); this.plumbing = new PlumbingSystem(this); this.factory = new FactorySystem(this); this.vehicles = new VehicleSystem(this); this.underground = new Underground(this);
     this.vehicleInput = {};
+    this.dirtyCells = new Set(); // 第95章：地形の差分同期用
     let gid = 1; for (const [type, fabric] of [['undershirt', 'cotton'], ['shirt', 'cotton'], ['pants', 'canvas'], ['socks', 'wool'], ['boots', 'felt']]) this.wardrobe.wear({ id: gid++, type, fabric, item: `garment_${type}_${fabric}` });
     this._indoorVersion = -1;
     this.changes = { dug: 0, filled: 0, felled: 0, planted: 0 };
@@ -225,7 +226,7 @@ export class Simulation {
     // 道具なしでは掘る量が少ない。岩盤はつるはしが無いとごく少量
     amount *= tool ? Math.min(1.5, tool.speed) : hard ? 0.15 : 0.4;
     if (tool) wearTool(this.inventory, tool.id, 1);
-    this.world.height[i] -= amount;
+    this.world.height[i] -= amount; this.dirtyCells.add(i);
     const id = layer.ore ? ORE_ITEM[layer.ore] : SOIL_ITEM[layer.soil];
     this.addItem(id, 1);
     this.changes.dug++;
@@ -236,7 +237,7 @@ export class Simulation {
     const src = ['loam', 'humus', 'sand', 'clay', 'gravel', 'stone'].find((n) => this.inventory[n]?.count > 0);
     if (!src && !this.settings.infiniteItems) return null;
     if (src && !this.settings.infiniteItems) this.removeItem(src, 1);
-    this.world.height[i] += amount;
+    this.world.height[i] += amount; this.dirtyCells?.add(i);
     this.soil.compaction[i] = 0.1;
     if (src && ITEMS[src].nutrient != null) this.soil.nutrient[i] = ITEMS[src].nutrient; // 腐葉土で埋めると栄養が高い
     this.changes.filled++;

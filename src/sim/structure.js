@@ -448,7 +448,7 @@ export class StructureSystem {
     const h = this.sim.world.height; const cells = [];
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) cells.push(idx(clamp(p.cx + dx, 0, SIZE - 1), clamp(p.cz + dz, 0, SIZE - 1)));
     const avg = cells.reduce((s, i) => s + h[i], 0) / cells.length;
-    for (const i of cells) { h[i] = avg; this.sim.soil.compaction[i] = Math.min(1, this.sim.soil.compaction[i] + 0.4); }
+    for (const i of cells) { h[i] = avg; this.sim.dirtyCells?.add(i); this.sim.soil.compaction[i] = Math.min(1, this.sim.soil.compaction[i] + 0.4); }
     p.y = avg;
   }
   // ===== 仕上げ・メンテナンス =====

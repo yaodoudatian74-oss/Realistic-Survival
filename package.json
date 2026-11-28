@@ -10,6 +10,8 @@
     "serve": "node tools/serve.js"
   },
   "devDependencies": {
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^1.4.4",
     "three": "0.170.0"
   }
 }

@@ -35,7 +35,7 @@ export class Avatar {
   }
   footTarget(x, z, y0) { const s = this.sim.structure.surfaceAt(x, z, y0 + 0.4); return Math.max(this.sim.heightAt(x, z), s ?? -Infinity); }
   update(dt, st) {
-    const p = this.sim.player, yaw = p.yaw;
+    const p = st.player ?? this.sim.player, yaw = p.yaw;
     const feet = p.y - (st.pose === 'sit' ? 1.1 : 1.65);
     this.root.position.set(p.x, feet, p.z); this.root.rotation.set(0, -yaw + Math.PI, 0);
     const spd = st.speed ?? 0; this.phase += dt * (spd > 0.05 ? spd * 3.2 : 0);

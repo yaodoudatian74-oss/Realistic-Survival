@@ -21,6 +21,9 @@ import { DEVICES as POWER_DEVICES } from './sim/power.js';
 import { FIXTURES as PLUMB } from './sim/plumbing.js';
 import { MACHINES, DRIVES, PART_NAMES } from './sim/machines.js';
 import { VEHICLE_TYPES, BOAT_TYPES } from './sim/vehicles.js';
+import { Host, Guest, NET_ACTIONS, MAX_PLAYERS } from './net/protocol.js';
+import { hostInvite, guestJoin, decodeSDP, qrDataURL, scanQR } from './net/webrtc.js';
+import { Avatar } from './render/avatar.js';
 
 const $ = (s) => document.querySelector(s);
 const storage = typeof indexedDB !== 'undefined' ? new IDBStorage() : new MemoryStorage();
@@ -61,6 +64,8 @@ function startRenderer() {
 let playerState = { activity: 0, slope: 0 };
 let terrainTimer = 0, waterTimer = 0, plantTimer = 0;
 function simTick() {
+  netTick();
+  if (net.mode === 'guest') { if (!net.guest?.sim) return; terrainTimer += 0.1; if (terrainTimer > 1) { view.updateTerrain(true); view.updatePlants(); view.updateWater(); terrainTimer = 0; } return; } // 参加者は世界を計算せず、ホストの状態を表示
   sim.step(0.1, playerState);
   const fe = sim.fishing.lastEvent; if (fe) { sim.fishing.lastEvent = null; if (fe.event === 'landed') { sim.fishing.pending = fe.fish; toast(`${FISH_BY_ID[fe.fish.id].name}が釣れた！ ${fe.fish.weight.toFixed(2)}kg`); } else toast('糸が切れて魚は逃げていった'); }
   terrainTimer += 0.1; waterTimer += 0.1; plantTimer += 0.1;
@@ -70,6 +75,7 @@ function simTick() {
   if (performance.now() - lastSave > AUTOSAVE_INTERVAL_MS) { lastSave = performance.now(); doSave(true); }
 }
 async function doSave(auto = false) {
+  if (net.mode === 'guest') { if (!auto) toast('参加中はホストが世界を保存します（セーブ保護）'); return; }
   try { const n = await saves.save(sim, { auto }); toast(`${auto ? 'オートセーブ' : 'セーブ'}完了（${(n / 1024).toFixed(0)}KB）`); }
   catch (e) { toast('セーブ失敗: ' + e.message); }
 }
@@ -84,6 +90,7 @@ function loop(now) {
   updateHUD();
   try { audioTick(dt); } catch (err) { console.warn(err); }
   view.avatar.setTool(heldToolId());
+  if (net.mode !== 'solo') syncRemoteAvatars(dt);
   view.render(dt, { bob: sim.settings.cameraShake ? Math.sin(bobT) * 0.04 : 0, avatar: avatarState(spd) });
   $('#drops').style.opacity = sim.weather.precip > 0.1 && !sim.indoor.roomAt(sim.player.x, sim.player.z, feetY()) && sim.player.pitch > -0.3 && !view.underwater && sim.airT[sim.playerCell()] > 1 ? Math.min(0.8, sim.weather.precip) : 0;
   $('#underwater').style.opacity = view.underwater ? 1 : 0;
@@ -552,20 +559,82 @@ function undergroundActions(out) {
   if (U.inside) { const env = U.envAt(i); out.push([`地下 ${env.temp.toFixed(1)}℃ 湿度${Math.round(env.humidity * 100)}%${U.water[i] > 0 ? ' 地下水' : ''}${U.stal[i] > 0 ? ' 鍾乳石' : ''}`, () => {}]); }
 }
 
+// ===== 第95章：マルチプレイ（同一Wi-Fi・最大8人・ホストが世界を管理） =====
+const net = { mode: 'solo', host: null, guest: null, invite: null, abort: null, inputT: 0, tickT: 0 };
+const myToken = (() => { try { let t = localStorage.getItem('wsg-token'); if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('wsg-token', t); } return t; } catch { return Math.random().toString(36).slice(2); } })();
+function mpRender() {
+  const players = net.mode === 'host' ? [...net.host.players.entries()].map(([id, p]) => `<li>${p.name} ${p.connected ? '接続中' : '切断（再接続待ち）'} <button data-perm="${id}">${net.host.perms.get(id) === 'build' ? '建築可' : '見学のみ'}</button> <button data-kick="${id}">退出</button></li>`).join('') : '';
+  $('#mp-status').innerHTML = { solo: 'ひとりで遊んでいます', host: `ホスト中：${net.host?.playerCount() ?? 1}/${MAX_PLAYERS}人<ul>${players}</ul>`, guest: `参加中（${net.guest?.id ?? '接続待ち'}）${net.guest?.rtt != null ? ` 遅延${net.guest.rtt}ms` : ''}` }[net.mode];
+  document.querySelectorAll('[data-perm]').forEach((b) => b.onclick = () => { const id = b.dataset.perm; net.host.setPermission(id, net.host.perms.get(id) === 'build' ? 'visitor' : 'build'); mpRender(); });
+  document.querySelectorAll('[data-kick]').forEach((b) => b.onclick = () => { net.host.kick(b.dataset.kick); mpRender(); });
+}
+function showCode(code, label) { $('#mp-code').value = code; $('#mp-qr').src = qrDataURL(code); $('#mp-qr').style.display = 'block'; $('#mp-label').textContent = label; }
+async function readCode() {
+  const typed = $('#mp-code').value.trim(); if (typed.startsWith('WSG1:') && typed !== net.lastShown) return typed;
+  net.abort?.abort(); net.abort = new AbortController(); $('#mp-video').style.display = 'block';
+  try { return await scanQR($('#mp-video'), $('#mp-canvas'), net.abort.signal); } finally { $('#mp-video').style.display = 'none'; }
+}
+const mpActions = {
+  async startHost() {
+    if (net.mode === 'guest') return toast('参加中はホストになれません');
+    if (!sim.settings.p2p) return toast('設定でP2P通信がOFFになっています');
+    net.mode = 'host'; net.host = new Host(sim, { approve: async (name) => confirm(`「${name}」が参加を希望しています。許可しますか？`), actions: NET_ACTIONS }); mpRender(); toast('ホストを開始しました');
+  },
+  async invite() {
+    if (net.mode !== 'host') await mpActions.startHost();
+    const inv = net.invite = await hostInvite(); net.host.attach(inv.channel);
+    net.lastShown = inv.code; showCode(inv.code, '① 参加する人にこのQRコード（または文字列）を読み取ってもらう → ② 相手の応答コードを「コードを読む」で読み取る');
+  },
+  async readAnswerOrOffer() {
+    const code = await readCode(); if (!code) return;
+    try {
+      const desc = await decodeSDP(code);
+      if (desc.type === 'answer') { if (!net.invite) return toast('先に招待を作成してください'); await net.invite.accept(code); toast('接続しています…（相手の参加をホストが承認します）'); net.invite = null; return; }
+      // 参加者：ホストの招待コードから応答コードを作る
+      const j = await guestJoin(code); net.lastShown = j.code; showCode(j.code, 'この応答コードをホストに読み取ってもらってください');
+      net.mode = 'guest'; net.guest = new Guest({ name: $('#mp-name').value || 'プレイヤー', token: myToken });
+      const ch = await j.channelPromise; await ch.ready; net.guest.attach(ch); mpRender();
+    } catch (err) { toast('接続コードを読めませんでした：' + err.message); }
+  },
+  leave() { if (net.mode === 'guest') { net.guest.channel?.close(); location.reload(); } else if (net.mode === 'host') { for (const id of net.host.peers.keys()) net.host.kick(id); net.mode = 'solo'; net.host = null; mpRender(); } },
+};
+function netTick() {
+  if (net.mode === 'host') { net.tickT += 0.1; if (net.tickT >= 0.2) { net.tickT = 0; net.host.tick(); if (Math.random() < 0.05) mpRender(); } }
+  if (net.mode === 'guest' && net.guest) {
+    for (const ev of net.guest.events.splice(0)) {
+      if (ev.type === 'welcome') { sim = net.guest.sim; startRenderer(); buildSettings(); toast('ホストの世界に参加しました'); mpRender(); }
+      if (ev.type === 'deny') toast('参加できませんでした：' + ev.reason);
+      if (ev.type === 'disconnected') toast('ホストとの接続が切れました（同じ招待で再接続すると所持品が戻ります）');
+      if (ev.type === 'chat') toast(`${ev.from}：${ev.text}`);
+    }
+    if (net.guest.sim) { net.inputT += 0.1; if (net.inputT >= 0.1) { net.inputT = 0; net.guest.sendInput(); } if (Math.random() < 0.02) net.guest.channel.send({ type: 'ping', t: Date.now() }); }
+  }
+}
+// 参加者の操作はホストへ送って実行してもらう（所持品はホストが管理＝重複しない）
+function netAction(name, ...args) { return net.guest.action(name, ...args).then((r) => { toast(r.dup ? '処理済み' : r.ok ? (r.msg ?? '完了') : (r.reason ?? r.msg ?? '実行できません')); if (name === 'dig' || name === 'fill') view.updateTerrain(true); return r; }); }
+// 他のプレイヤーの表示（遅延補正つき）
+const remoteAvatars = new Map();
+function syncRemoteAvatars(dt) {
+  const list = net.mode === 'host' ? [...net.host.players.entries()].filter(([, p]) => p.connected).map(([id, p]) => [id, { ...p.player, name: p.name }]) : net.mode === 'guest' ? [...net.guest.remote.keys()].map((id) => [id, net.guest.remoteAt(id)]).filter(([, p]) => p) : [];
+  const keep = new Set(list.map(([id]) => id));
+  for (const [id, av] of remoteAvatars) if (!keep.has(id)) { view.scene.remove(av.root); remoteAvatars.delete(id); }
+  for (const [id, p] of list) { let av = remoteAvatars.get(id); if (!av || av.sim !== sim) { av = new Avatar(view.scene, sim); remoteAvatars.set(id, av); } const prev = av.prev ?? p; const spd = Math.hypot(p.x - prev.x, p.z - prev.z) / Math.max(dt, 1e-3); av.prev = { ...p }; av.update(dt, { player: p, speed: spd, pose: p.anim }); }
+}
+
 // ===== 操作 =====
 const actions = {
-  dig() { workSound('dig'); const r = sim.dig(...frontPos(1.6)); toast(`掘削：${r.material} を入手${r.tool ? `（${ITEMS[r.tool].name}）` : '（素手・少量）'}`); view.updateTerrain(true); },
-  fill() { const r = sim.fill(...frontPos(1.6)); toast(r ? `${r.material}で埋め戻しました` : '埋める土がありません'); view.updateTerrain(true); },
+  dig() { workSound('dig'); if (net.mode === 'guest') return netAction('dig', ...frontPos(1.6)); const r = sim.dig(...frontPos(1.6)); toast(`掘削：${r.material} を入手${r.tool ? `（${ITEMS[r.tool].name}）` : '（素手・少量）'}`); view.updateTerrain(true); },
+  fill() { if (net.mode === 'guest') return netAction('fill', ...frontPos(1.6)); const r = sim.fill(...frontPos(1.6)); toast(r ? `${r.material}で埋め戻しました` : '埋める土がありません'); view.updateTerrain(true); },
   fell() {
     if (sim.vehicles.driving) { sim.vehicles.exit(); sim.player.x += 2; return toast('降りた'); }
-    const [x, z] = frontPos(1.5); workSound('chop'); const r = sim.fellNearest(x, z, sim.player.yaw);
+    const [x, z] = frontPos(1.5); workSound('chop'); if (net.mode === 'guest') return netAction('fell', x, z, sim.player.yaw); const r = sim.fellNearest(x, z, sim.player.yaw);
     if (!r) return toast('近くに伐採できる植物がありません');
     if (r.needTool) return toast('木を伐るには斧が必要です（石・枝・植物繊維で石斧を製作）');
     toast(r.log ? `${SPECIES[r.plant.sp].name}を伐採（${r.minutes ?? 0}分）：受け口の方向へ倒れました（樹高${r.plant.h.toFixed(1)}m・年輪${r.log.rings}本・丸太${sim.entities.mass(r.entity).toFixed(0)}kg）` : `${SPECIES[r.plant.sp].name}を刈り取りました`);
     view.updatePlants();
   },
   plant() { const r = sim.plantSeed(...frontPos(1.2), selectedSeed); toast(r ? `${ITEMS['seed_' + selectedSeed].name}を植えました（水分と温度が揃うと発芽）` : `${ITEMS['seed_' + selectedSeed].name}を持っていません`); },
-  gather() { const r = sim.gather(...frontPos(1.5)); toast(r ? r.msg : '採取できる実・草・樹液がありません'); },
+  gather() { if (net.mode === 'guest') return netAction('gather', ...frontPos(1.5)); const r = sim.gather(...frontPos(1.5)); toast(r ? r.msg : '採取できる実・草・樹液がありません'); },
   eat() {
     const ids = Object.keys(sim.inventory).filter((k) => ['food', 'dish'].includes(ITEMS[k]?.cat));
     const id = ids.find((k) => k.startsWith('dish_') && isUsable(sim.inventory[k])) ?? ids.find((k) => isUsable(sim.inventory[k]));
@@ -595,12 +664,14 @@ const actions = {
   wash() { const g = sim.groundInfo(sim.player.x, sim.player.z); if (g.water < 0.2) return toast('体を洗うには水辺に入ってください'); sim.body.wash(); toast('体を洗いました'); },
   view() { view.view = view.view === 'first' ? 'third' : 'first'; },
   save() { doSave(false); },
+  multiplayer() { $('#mp').classList.toggle('open'); mpRender(); },
   settings() { $('#settings').classList.toggle('open'); refreshGenList(); },
   build() { build.on = !build.on; $('#build').classList.toggle('open', build.on); toast(build.on ? '建築モード：緑=安全／黄=余裕少／赤=耐力不足' : '建築モード終了'); },
   craft() { openCraft(); },
   callAnimals() { const n = sim.animals.call(sim.player.x, sim.player.z); toast(n ? `${n}匹が呼びかけに反応した` : '反応する動物がいません（なついた動物だけが来ます）'); },
   place() {
     if (!build.on) return;
+    if (net.mode === 'guest') return netAction('place', build.type, build.pos);
     const r = sim.structure.place(build.type, build.pos);
     res(r, (x) => x.part.state === 'built' ? `${PARTS[build.type].name}を設置${x.events?.length ? '：' + x.events.join('、') : ''}` : `${PARTS[build.type].name}の施工を開始（「作業」で工程を進める）`);
   },
@@ -643,6 +714,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); actions[b.dataset.act](); }));
+$('#mp-host').onclick = () => mpActions.startHost(); $('#mp-invite').onclick = () => mpActions.invite(); $('#mp-read').onclick = () => mpActions.readAnswerOrOffer(); $('#mp-leave').onclick = () => mpActions.leave();
 $('#ph-focus').oninput = (e) => { view.focus = +e.target.value; };
 $('#ph-exp').oninput = (e) => { view.exposureComp = +e.target.value; };
 $('#ph-fov').oninput = (e) => { sim.settings.fov = +e.target.value; };
@@ -711,5 +783,5 @@ async function refreshGenList() {
 addEventListener('visibilitychange', () => { if (document.hidden && sim) doSave(true); });
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {});
-window.__wsg = { get sim() { return sim; }, actions, build, contextActions };
+window.__wsg = { get sim() { return sim; }, actions, build, contextActions, net, mpActions };
 boot();
