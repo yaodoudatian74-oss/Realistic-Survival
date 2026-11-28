@@ -7,7 +7,7 @@ import { clamp } from '../core/rng.js';
 
 // 駆動源：誘導モーターは定格すべり約5%で定格トルク（最大は定格の2.5倍）、エンジンは中回転でトルク最大
 export const DRIVES = {
-  motor_small: { name: '小型モーター 0.75kW', kind: 'motor', P: 750, nsync: 1500 }, motor_large: { name: '大型モーター 3.7kW', kind: 'motor', P: 3700, nsync: 1500 },
+  motor_small: { name: '小型モーター 0.75kW', kind: 'motor', P: 750, nsync: 1500 }, motor_medium: { name: '中型モーター 2.2kW', kind: 'motor', P: 2200, nsync: 1500 }, motor_large: { name: '大型モーター 3.7kW', kind: 'motor', P: 3700, nsync: 1500 },
   engine_small: { name: '小型エンジン 4kW', kind: 'engine', P: 4000, nmax: 3600, fuelLph: 1.4 }, water_wheel_drive: { name: '水車直結', kind: 'water', P: 1500, nmax: 30 }, hand_crank: { name: '手回し', kind: 'manual', P: 80, nmax: 60 },
 };
 // 機械：負荷トルク T = T0 + k·n（Nm, rpm）、必要回転数、処理時間
@@ -123,7 +123,7 @@ export class FactorySystem {
       case 'sawmill': { const y = sawYield(j.log, m.product ?? 'plank'); if (y.count) out(y.id, y.count); out('firewood', 3); break; }
       case 'crusher': if (j.item === 'stone') { out('gravel', 2); out('sand', 1); } else if (ITEMS[j.item].metal) out(j.item, 1); break; // 鉱石は粉砕して選鉱
       case 'grain_mill': { const map = { crop_wheat: 'flour_wheat', crop_corn: 'cornmeal', crop_rice: 'rice_flour', crop_soybean: 'soy_flour' }; if (map[j.item]) out(map[j.item], Math.max(1, Math.floor(j.qty / 3))); break; }
-      case 'packer': out('crate', 1); break;
+      case 'packer': { const ox = e.x + Math.sin(e.yaw) * 1.2, oz = e.z - Math.cos(e.yaw) * 1.2; E.spawn('crate', ox, e.y + 0.6, oz, { contents: { item: j.item, qty: j.qty * 10 } }); this.produced.crate = (this.produced.crate ?? 0) + 1; m.outputId = 'crate'; break; }
       case 'auto_miner': { const r = this.sim.dig(e.x, e.z, 0.25); this.sim.removeItem(r.id, 1); out(r.id, 1); break; }
       case 'auto_harvester': { const F = this.sim.farm; for (const p of F.plots.values()) { if (Math.hypot(p.cx * 2 + 1 - e.x, p.cz * 2 + 1 - e.z) > 8 || !p.crop || p.crop.stage < 5) continue; const r = F.harvest(p); if (r.ok) { out(`crop_${r.crop}`, Math.max(1, Math.round(r.kg / ITEMS[`crop_${r.crop}`].mass))); out(`cseed_${r.crop}`, r.seeds); if (m.replant) F.plant(p, r.crop, r.seedTraits); } break; } break; }
     }

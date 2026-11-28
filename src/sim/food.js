@@ -1,5 +1,6 @@
 // 第68章：料理の物理シミュレーション / 第69章：食品保存（腐敗した食材は使用不可・食中毒は発生しない）
-import { ITEMS } from './items.js';
+import { ITEMS, VEG_IDS } from './items.js';
+import { CROPS } from './farming.js';
 import { clamp } from '../core/rng.js';
 
 const CP_WATER = 4186, LATENT_VAP = 2.26e6, LATENT_FUS = 334e3;
@@ -109,6 +110,38 @@ export class CookSession {
   }
   dishName({ done, brown, rise, sweet }) {
     const ids = this.items.map((x) => x.id), has = (p) => ids.some((i) => i.includes(p));
+    const vegs = [...new Set(this.items.map((x) => ITEMS[x.id]?.crop).filter((c) => c && VEG_IDS.includes(c)))];
+    const W = this.waterKg, ware = this.ware, sweetener = sweet > 0.25 || this.sugarAdd > 0.02;
+    // 第94章：材料と調理法から料理が決まる（拡張）
+    if (ware === 'pot' && W > 0.2 && has('dried_tea')) return '緑茶';
+    if (ware === 'pot' && W > 0.2 && (has('dried_') || has('crop_mint')) && vegs.length === 0 && !has('flour')) return 'ハーブティー';
+    if (done >= 0.3) {
+      if (has('flour_buckwheat') && ware === 'pot') return 'そば';
+      if ((has('crop_chili') || has('crop_ginger')) && vegs.length >= 2 && ware === 'pot') return '野菜カレー';
+      if (['crop_chickpea', 'crop_lentil', 'crop_adzuki', 'crop_kidney_bean', 'crop_mung_bean', 'crop_soybean'].some((i) => ids.includes(i)) && ware === 'pot') return '豆の煮込み';
+      if (has('crop_oats') || has('flour_oats')) return 'オートミール';
+      if (has('flour_rye') && this.yeast > 0 && ware === 'oven') return 'ライ麦パン';
+      if (has('cornmeal') && ware === 'oven') return 'コーンブレッド';
+      if (has('flour') && ware === 'oven' && has('crop_tomato') && has('cheese')) return 'ピザ';
+      if (has('flour') && ware === 'oven' && has('fruit_')) return 'フルーツパイ';
+      if (has('flour') && ware === 'oven' && has('honey')) return 'はちみつケーキ';
+      if (has('flour') && ware === 'oven' && has('butter') && !this.yeast) return 'クッキー';
+      if (has('flour') && ware === 'pan' && ['strawberry', 'blueberry', 'raspberry', 'mulberry'].some((b) => has(b))) return 'ベリーのパンケーキ';
+      if (has('flour') && has('egg') && ware === 'pot' && W > 0.3) return 'ゆで麺';
+      if (has('flour') && vegs.length && ware === 'pot') return '水餃子';
+      if (has('crop_potato') && has('milk') && has('cheese') && ware === 'oven') return 'グラタン';
+      if (has('crop_potato') && (has('milk') || has('butter')) && ware === 'pot' && W < 0.1) return 'マッシュポテト';
+      if (has('crop_rice') && ware === 'pan') return '炒飯';
+      if (has('crop_rice') && (has('cheese') || has('butter')) && ware === 'pot') return 'リゾット';
+      if (has('crop_rice') && vegs.length && ware === 'pot' && W < 0.1) return 'ピラフ';
+      if (has('crop_corn') && ware === 'pot' && W > 0.3) return 'コーンスープ';
+      if (vegs.length >= 2 && ware === 'oven') return '野菜のロースト';
+      if (vegs.length === 1 && this.items.length <= 2 && !sweetener) {
+        const c = CROPS.find((k) => k.id === vegs[0]);
+        if (ware === 'pot' && W > 0.3 && c.id !== 'pumpkin') return `${c.name}のスープ`;
+        if ((ware === 'pan' || ware === 'oven') && brown > 0.3 && !['sweet_potato', 'potato'].includes(c.id)) return `焼き${c.name}`;
+      }
+    }
     const veg = this.items.filter((x) => (ITEMS[x.id]?.crop) && !['wheat', 'rice', 'corn'].includes(ITEMS[x.id].crop)).length;
     if (done < 0.3) return ids.length > 1 && veg > 1 ? 'サラダ' : '生の食材';
     if (has('fruit') && sweet > 0.3 && this.ware === 'pot' && this.waterKg < 0.05) return 'ジャム';

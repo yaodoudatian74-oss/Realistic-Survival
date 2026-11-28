@@ -87,7 +87,7 @@ test('第72/92章: 生活スタイルは開始地点と持ち物の提案だけ�
   assert.equal(sim.settings.freeBuild, false, '設定は変えない');
 });
 test('第68〜71章: 衣服・料理・保存のレシピがすべて実在アイテムを参照', () => {
-  for (const r of Object.values(RECIPES)) for (const id of [r.out[0], ...Object.keys(r.in)]) assert.ok(ITEMS[id], `${r.id}: ${id}`);
+  for (const r of Object.values(RECIPES)) for (const id of [r.out[0], ...Object.keys(r.in)]) assert.ok(id.startsWith('#') ? Object.values(ITEMS).some((x) => x.tags?.includes(id.slice(1))) : ITEMS[id], `${r.id}: ${id}`);
   assert.ok(Object.values(ITEMS).filter((i) => i.cat === 'clothing').length >= 40);
   assert.ok(RECIPES.garment_coat_wool && RECIPES.jam_apple && RECIPES.canned_tomato && RECIPES.flour_wheat);
 });

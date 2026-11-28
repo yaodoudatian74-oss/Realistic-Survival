@@ -1,5 +1,6 @@
 // 第93章：ワールド生成 / 第47章：地層 / 第54章：鉱脈 / 第85章：地下水脈
 import { fbm, ridged, valueNoise, mulberry32, clamp } from '../core/rng.js';
+import { ROCKS, ORES_EXT, rockFor } from './catalog.js';
 
 export const SIZE = 256;          // セル数（一辺）
 export const CELL = 2;            // 1セル = 2m（ワールド 512m 四方）
@@ -8,7 +9,7 @@ export const BIOMES = ['森', '砂漠', '氷山', '平原'];
 export const BIOME = { FOREST: 0, DESERT: 1, ICE: 2, PLAINS: 3 };
 export const SOIL = { HUMUS: 0, LOAM: 1, CLAY: 2, SAND: 3, GRAVEL: 4, ROCK: 5 };
 export const SOIL_NAMES = ['腐葉土', 'ローム', '粘土', '砂', '砂利', '岩盤'];
-export const ORES = ['なし', '鉄鉱石', '銅鉱石', '石炭', '石英', '岩塩'];
+export const ORES = ['なし', '鉄鉱石', '銅鉱石', '石炭', '石英', '岩塩', 'スズ石', '閃亜鉛鉱', '方鉛鉱', '石墨', 'リン灰石', '硝石'];
 // 土質パラメータ：透水性(m/s相当係数)、柔らかさ（足跡の深さ）、保水力
 export const SOIL_PROPS = [
   { perm: 0.60, soft: 0.8, retention: 0.8, material: 'soil' },
@@ -42,6 +43,7 @@ export function generateWorld(seed) {
     oreDepth: new Float32Array(N),
     groundwater: new Float32Array(N), // 地下水位（地表からの深さ m）
     cave: new Uint8Array(N),          // 地下洞窟の有無（地下層マスク）
+    rock: new Uint8Array(N),          // 地域の岩盤の岩石の種類（第54章）
     springs: [],
   };
   const s = seed >>> 0;
@@ -89,9 +91,11 @@ export function generateWorld(seed) {
         w.ore[i] = 1 + Math.floor(valueNoise(nx * 5, ny * 5, s + 808) * 4) % 4;
         w.oreDepth[i] = 2 + valueNoise(nx * 13, ny * 13, s + 909) * 6;
         if (best === BIOME.DESERT && valueNoise(nx * 9, ny * 9, s + 1212) > 0.45) w.ore[i] = 5; // 砂漠の岩塩層
+        else { const k = valueNoise(nx * 11, ny * 11, s + 1313); if (k > 0.55) { const cand = ORES_EXT.map((o, j) => [o, j]).filter(([o]) => o[5].includes('FDIP'[best])); if (cand.length) w.ore[i] = 6 + cand[Math.floor((k - 0.55) / 0.45 * cand.length) % cand.length][1]; } }
       }
       w.groundwater[i] = 2 + (1 - wet) * 12;
       w.cave[i] = ridged(nx * 7, ny * 7, s + 1111, 3) > 0.7 ? 1 : 0;
+      { const id = rockFor('FDIP'[best], valueNoise(nx * 3, ny * 3, s + 1414)); w.rock[i] = ROCKS.findIndex((r) => r[0] === id); }
     }
   }
   thermalErosion(w.height, 20);

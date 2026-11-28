@@ -6,7 +6,7 @@ import { REALISM_LEVELS, defaultSettings } from './core/config.js';
 import { SPECIES } from './sim/plants.js';
 import { SIZE, CELL, idx } from './sim/world.js';
 import { ITEMS } from './sim/items.js';
-import { RECIPES, toolSpeed } from './sim/crafting.js';
+import { RECIPES, toolSpeed, keyName } from './sim/crafting.js';
 import { PARTS, STEP_INFO, STORY, keyOf } from './sim/structure.js';
 import { clamp } from './core/rng.js';
 import { CROPS, CROP_INDEX, CROP_STAGES, FRUIT_TREES, FRUIT_INDEX } from './sim/farming.js';
@@ -76,6 +76,7 @@ function simTick() {
 }
 async function doSave(auto = false) {
   if (net.mode === 'guest') { if (!auto) toast('参加中はホストが世界を保存します（セーブ保護）'); return; }
+  if (net.mode === 'host') net.host.persist();
   try { const n = await saves.save(sim, { auto }); toast(`${auto ? 'オートセーブ' : 'セーブ'}完了（${(n / 1024).toFixed(0)}KB）`); }
   catch (e) { toast('セーブ失敗: ' + e.message); }
 }
@@ -261,7 +262,7 @@ function contextActions() {
       if (f.machine) {
         const P = f.parts;
         out.push([`${MACHINES[f.type].name} ${f.on ? '運転' : '停止'}${f.overheat ? '（過熱停止）' : ''} ${Math.round(f.rpm)}rpm ${(f.torque ?? 0).toFixed(1)}Nm ${Math.round(f.temp)}℃ 潤滑${Math.round(f.lube * 100)}%${f.slip > 0.01 ? ` 滑り${Math.round(f.slip * 100)}%` : ''}`, () => {}]);
-        out.push([`駆動：${DRIVES[f.drive].name}`, () => { const ks = Object.keys(DRIVES); f.drive = ks[(ks.indexOf(f.drive) + 1) % ks.length]; f.power = DRIVES[f.drive].kind === 'motor' ? 'machine' : undefined; if (DRIVES[f.drive].kind === 'engine') f.fuel = f.fuel ?? 0; }]);
+        out.push([`駆動：${DRIVES[f.drive].name}`, () => { const ks = Object.keys(DRIVES); let nx = f.drive; for (let k = 0; k < ks.length; k++) { nx = ks[(ks.indexOf(nx) + 1) % ks.length]; if (!ITEMS[nx] || sim.inventory[nx] || sim.settings.infiniteItems) break; } if (nx === f.drive) return toast('交換できる駆動源（モーター・エンジン）を持っていません'); if (ITEMS[f.drive]) sim.addItem(f.drive, 1); if (ITEMS[nx] && !sim.settings.infiniteItems) sim.removeItem(nx, 1); f.drive = nx; f.power = DRIVES[nx].kind === 'motor' ? 'machine' : undefined; if (DRIVES[nx].kind === 'engine') f.fuel = f.fuel ?? 0; toast(`駆動源を${DRIVES[nx].name}に付け替えた`); }]);
         out.push([f.on ? '停止する' : '運転する', () => { f.on = !f.on; }]);
         out.push([`摩耗 軸受${Math.round(P.bearing * 100)}% 歯車${Math.round(P.gear * 100)}% ベルト${Math.round(P.belt * 100)}% 軸${Math.round(P.shaft * 100)}%`, () => {}]);
         if (sim.inventory.lubricant) out.push(['注油する', () => { sim.factory.lubricate(f); sim.removeItem('lubricant', 1); toast('注油した'); }]);
@@ -283,6 +284,9 @@ function contextActions() {
       if (f.kind === 'campfire' || f.kind === 'kitchen_stove') { out.push(['燃料をくべる', () => res(F.addFuel(e), (r) => r.msg)]); out.push([f.lit ? '火を消す' : '火を入れる', () => toast(F.light(e))]); out.push([e._cook ? `料理中（${COOKWARE[e._cook.ware].name}）` : '料理する', () => openCook(e)]); }
       if (f.kind === 'tent' || f.kind === 'hammock') out.push([`${f.kind === 'tent' ? 'テント' : 'ハンモック'}で眠る（${sim.settings.wakeHour}時まで）`, () => { const q = F.sleepIn(e, sleepHoursUntilWake()); afterTimeSkip(); toast(`ぐっすり眠った（睡眠の質 ${(q * 100).toFixed(0)}%）`); }]);
       if (f.kind === 'smoker' || f.kind === 'quern' || f.kind === 'churn' || f.kind === 'kitchen_stove') out.push(['製作（この設備を使うレシピ）', () => openCraft()]);
+      if ((f.ashKg ?? 0) >= 0.5) out.push([`灰をかき出す（${f.ashKg.toFixed(1)}kg）`, () => res(F.collectAsh(e), (r) => `木灰×${r.n}（畑のカリ肥料・酸性土の改良に）`)]);
+      if (f.kind === 'coop') { const n = Object.values(f.eggs).reduce((a, b) => a + b, 0); out.push([`卵を回収（${n}個）`, () => { for (const [k, c] of Object.entries(f.eggs)) sim.addItem(k, c); f.eggs = {}; toast(`卵を${n}個回収した`); }]); }
+      if (f.kind === 'compost_bin') { const src = ['fiber', 'hay', 'branch'].find((k) => sim.inventory[k]); if (src && f.progress < 1) out.push([`${ITEMS[src].name}を入れる（${f.inputKg.toFixed(1)}kg・発酵${Math.round(f.progress * 100)}%）`, () => { const n = Math.min(5, sim.inventory[src].count); sim.removeItem(src, n); f.inputKg += ITEMS[src].mass * n; }]); if (f.progress >= 1) out.push(['堆肥を取り出す', () => { const n = Math.max(1, Math.round(f.inputKg / 3)); sim.addItem('compost', n); f.inputKg = 0; f.progress = 0; toast(`堆肥×${n}`); }]); }
       if (f.kind === 'feeder') out.push([`飼料を補充（${f.feedKg.toFixed(1)}kg）`, () => res(F.refillFeeder(e), (r) => r.msg)]);
       if (f.kind === 'trough' && sim.inventory.bucket?.water > 0) out.push([`水を入れる（${f.liters.toFixed(0)}L）`, () => { F.fillTrough(e, sim.inventory.bucket.water); sim.inventory.bucket.water = 0; sim.recalcWeight(); toast('水を入れた'); }]);
       if (f.kind === 'straw_bed') out.push([`厩肥を回収（汚れ${(f.soil * 100).toFixed(0)}%）`, () => res(F.collectManure(e), '厩肥を回収し、わらを交換した')]);
@@ -297,10 +301,14 @@ function contextActions() {
       const m = E.mass(e);
       out.push([`拾う／持つ（${it.name}${(e.qty ?? 1) > 1 ? '×' + e.qty : ''} ${m.toFixed(1)}kg）`, () => res(sim.pickUp(e), (r) => r.msg)]);
       out.push(['押す・転がす', () => res(E.push(e, sim.player.yaw), (r) => `${r.v.toFixed(2)}m/sで動いた`)]);
+      if (e.item === 'crate' && e.contents) out.push([`梱包箱を開ける（${ITEMS[e.contents.item]?.name}×${e.contents.qty}）`, () => { sim.addItem(e.contents.item, e.contents.qty); E.remove(e); sim.addItem('board_pine', 2); toast('梱包箱を開けた（箱は薄板に戻した）'); }]);
       if (e.log) for (const [k, n] of [['plank', '板材'], ['beam', '角材'], ['post', '柱材']]) out.push([`製材：${n}`, () => res(sim.sawLog(e, k), (r) => `${ITEMS[r.id].name}×${r.count}（${r.minutes}分）`)]);
       if (sim.inventory.rope) { const post = [...sim.structure.parts.values()].find((p) => (p.kind === 'beam' || p.kind === 'post') && Math.hypot(sim.structure.centerOf(p)[0] - e.x, sim.structure.centerOf(p)[2] - e.z) < 2.5); if (post && m < 200) out.push(['ロープで吊るす', () => { const [x, , z] = sim.structure.centerOf(post); const r = E.tie(e, { x, y: post.y + STORY, z }, 1.5); sim.removeItem('rope', 1); toast(`吊るした（張力 ${(r.tension / 1000).toFixed(2)}kN）`); }]); }
     }
   }
+  { const g = sim.groundInfo(...frontPos(1.5)); if (g.ice > 0.1 && (sim.inventory.saw || sim.inventory.steel_saw || sim.inventory.bronze_saw)) out.push([`氷を切り出す（厚さ${(g.ice * 100).toFixed(0)}cm）`, () => { sim.water.ice[g.i] = Math.max(0, sim.water.ice[g.i] - 0.05); sim.addItem('ice_block', 1); sim.catchUp(900); workSound('saw'); toast('氷塊を切り出した（保冷箱で使える）'); }]);
+    if (sim.inventory.bottle && !(sim.inventory.bottle.water >= 1) && (g.water > 0.05 || sim.groundInfo(sim.player.x, sim.player.z).water > 0.05)) out.push(['水筒に水を汲む', () => { sim.inventory.bottle.water = 1; sim.recalcWeight(); toast('水筒に1L汲んだ'); }]); }
+  if (sim.inventory.candle && Math.sin(sim.time.sunPosition().altitude) < 0.05) out.push(['ろうそくを灯す', () => { sim.removeItem('candle', 1); const c = sim.entities.spawn('candle', ...[sim.player.x + Math.sin(sim.player.yaw) * 0.8, sim.player.y - 1.2, sim.player.z - Math.cos(sim.player.yaw) * 0.8], { f: { kind: 'lamp', lit: true, oilH: 6 } }); c.y = sim.entities.supportHeight(c) + 0.08; toast('ろうそくを灯した（約6時間）'); }]);
   if (sim.inventory.chainsaw && sim.inventory.biodiesel && (sim.inventory.chainsaw.fuel ?? 0) < 0.5) out.push([`チェーンソーに給油（${(sim.inventory.chainsaw.fuel ?? 0).toFixed(2)}L）`, () => { sim.removeItem('biodiesel', 1); sim.inventory.chainsaw.fuel = 1; }]);
   vehicleActions(out);
   undergroundActions(out);
@@ -315,7 +323,7 @@ function contextActions() {
     if (!cr) { const seed = Object.keys(inv).find((k) => k.startsWith('cseed_')); if (seed) out.push([`${ITEMS[seed].name}をまく`, () => { const st = inv[seed]; const r = F2.plant(plot, ITEMS[seed].crop, st.traits); if (r.ok) sim.removeItem(seed, 1); res(r, `${ITEMS[seed].name}をまいた${CROPS[CROP_INDEX[ITEMS[seed].crop]].seasons.includes(sim.time.seasonIndex) ? '' : '（播種適期外）'}`); }]); }
     if (cr && cr.stage >= 5) out.push(['収穫する', () => { const r = F2.harvest(plot); if (!r.ok) return toast(r.reason); const unit = ITEMS[`crop_${r.crop}`].mass, n = Math.max(1, Math.round(r.kg / unit)); sim.addItem(`crop_${r.crop}`, n); sim.addItem(`cseed_${r.crop}`, r.seeds); inv[`cseed_${r.crop}`].traits = r.seedTraits; toast(`${CROPS[CROP_INDEX[r.crop]].name} ${r.kg.toFixed(1)}kg（品質${(r.quality * 100).toFixed(0)}%・大きさ${(r.size * 100).toFixed(0)}%${r.rotation < 1 ? '・連作で減収' : ''}）と種${r.seeds}個`); }]);
     if (plot.weeds > 0.1) out.push(['除草', () => { F2.weed(plot); sim.addItem('fiber', 1); sim.catchUp(900); toast('雑草を抜いた'); }]);
-    const fert = ['compost', 'manure', 'wood_ash', 'lime'].find((k) => inv[k]?.count > 0);
+    const fert = ['fertilizer', 'compost', 'manure', 'wood_ash', 'lime'].find((k) => inv[k]?.count > 0);
     if (fert) out.push([`${ITEMS[fert].name}をまく`, () => { F2.fertilize(plot, fert); sim.removeItem(fert, 1); toast(`${ITEMS[fert].name}をまいた（pH${plot.ph.toFixed(1)}・窒素${(plot.n * 100).toFixed(0)}%）`); }]);
     if (inv.watering_can || inv.bucket?.water > 0) out.push(['水やり（8L）', () => { if (!inv.watering_can) { const l = Math.min(8, inv.bucket.water); inv.bucket.water -= l; sim.recalcWeight(); } F2.water(plot, 8); toast(`水をまいた（土壌水分 ${(sim.soil.moisture[F2.cellIdx(plot)] * 100).toFixed(0)}%）`); }]);
   }
@@ -405,7 +413,7 @@ function renderBuildInfo() {
   const pv = build.pv, s = PARTS[build.type];
   const need = sim.structure.recipeFor(build.type, s.fasteners ? sim.structure.chooseFastener(sim.inventory) : null);
   const steps = sim.structure.stepsFor(build.type).map((x) => STEP_INFO[x].name).join('→') || '即時設置';
-  let html = `<b>${s.name}</b>（${build.lv + 1}階）<br>材料: ${Object.entries(need).map(([k, n]) => `${ITEMS[k].name}×${n}`).join('、')}<br>工程: ${steps}<br>構造計算モード: ${{ auto: '自動（自動補強）', assist: '補助', manual: '手動（実物理）' }[sim.structure.mode]}<br>`;
+  let html = `<b>${s.name}</b>（${build.lv + 1}階）<br>材料: ${Object.entries(need).map(([k, n]) => `${keyName(k)}×${n}`).join('、')}<br>工程: ${steps}<br>構造計算モード: ${{ auto: '自動（自動補強）', assist: '補助', manual: '手動（実物理）' }[sim.structure.mode]}<br>`;
   if (pv) html += pv.ok ? `予測利用率 <b style="color:${pv.util > 1 ? '#f66' : pv.util > 0.7 ? '#fc4' : '#8f8'}">${(pv.util * 100).toFixed(0)}%</b>（${pv.mode}）` : `<span style="color:#f99">${pv.reason}</span>`;
   const p = targetPart();
   if (p) {
@@ -460,19 +468,19 @@ function renderCook() {
     c.items.map((x) => `・${ITEMS[x.id]?.name ?? x.id}（${CUTS[x.cut].name} ${Math.round(x.mass * 1000)}g）表面${x.Ts.toFixed(0)}℃ 中心${x.Tc.toFixed(0)}℃ 火通り${Math.round(Math.min(1, x.done) * 100)}% 焼き色${Math.round(x.brown * 100)}%${x.rise ? ` 膨らみ${Math.round(x.rise * 100)}%` : ''}${x.frozen > 0 ? ' 凍結' : ''}`).join('<br>') +
     (ev ? `<br>見込み：<b>${ev.name}</b> 食感${Math.round(ev.texture * 100)} 味${Math.round(ev.taste * 100)}${ev.burnt ? '（焦げ）' : ''}` : '') +
     `<hr>切り方 <select id="cook-cut">${Object.entries(CUTS).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('')}</select> ` + foods.map((k) => `<button data-add="${k}">${ITEMS[k].name}×1を入れる</button>`).join('') +
-    `<br><button data-cook="water">水0.5L</button><button data-cook="oil">油10g</button><button data-cook="salt">塩2g</button><button data-cook="honey">はちみつ</button><button data-cook="vinegar">酢</button><button data-cook="yeast">酵母</button><button data-cook="garlic">香味(ニンニク)</button> <button data-cook="serve"><b>盛り付ける</b></button><button data-cook="close">閉じる</button>`;
+    `<br><button data-cook="water">水0.5L</button><button data-cook="oil">油10g</button><button data-cook="salt">塩2g</button><button data-cook="honey">甘味（蜜・砂糖）</button><button data-cook="vinegar">酢</button><button data-cook="yeast">酵母</button><button data-cook="garlic">香辛料・ハーブ</button> <button data-cook="serve"><b>盛り付ける</b></button><button data-cook="close">閉じる</button>`;
   $('#cook-heat').oninput = (ev2) => { c.power = +ev2.target.value / 100; };
   const lid = $('#cook-lid'); if (lid) lid.onchange = () => { c.lid = lid.checked; };
   document.querySelectorAll('[data-add]').forEach((b) => b.onclick = () => { const id = b.dataset.add, cut = $('#cook-cut').value; if (cut !== 'whole' && !bestToolFor('cut_food')) return toast('切るには包丁が必要です'); c.add(id, ITEMS[id].mass, cut); c.items[c.items.length - 1].fresh = inv[id].fresh ?? 1; sim.removeItem(id, 1); if (cut !== 'whole') workSound('chop'); renderCook(); });
   document.querySelectorAll('[data-cook]').forEach((b) => b.onclick = () => {
     const k = b.dataset.cook;
     if (k === 'water') { const g = sim.groundInfo(sim.player.x, sim.player.z); if (inv.bucket?.water > 0.5) { inv.bucket.water -= 0.5; sim.recalcWeight(); } else if (g.water < 0.05 && !sim.entities.nearest(sim.player.x, sim.player.z, 6, (x) => x.f?.kind === 'barrel' && x.f.liters > 0.5)) return toast('水がありません（バケツ・雨水タンク・水辺）'); c.addWater(0.5); }
-    else if (k === 'oil') { const o = ['sunflower_oil', 'olive_oil', 'butter'].find((x) => inv[x]); if (!o) return toast('油がありません'); c.addOil(0.01); if (Math.random() < 0.05) sim.removeItem(o, 1); }
+    else if (k === 'oil') { const o = ['sunflower_oil', 'olive_oil', 'peanut_oil', 'sesame_oil', 'butter'].find((x) => inv[x]); if (!o) return toast('油がありません'); c.addOil(0.01); if (Math.random() < 0.05) sim.removeItem(o, 1); }
     else if (k === 'salt') { if (!inv.salt) return toast('塩がありません（岩塩を石臼で砕く）'); c.season('salt', 2); }
-    else if (k === 'honey') { if (!inv.honey) return toast('はちみつがありません'); c.season('sugar', 30); }
+    else if (k === 'honey') { const sw = ['honey', 'sugar'].find((x) => inv[x]); if (!sw) return toast('はちみつ・砂糖がありません'); c.season('sugar', 30); if (Math.random() < 0.1) sim.removeItem(sw, 1); }
     else if (k === 'vinegar') { if (!inv.vinegar) return toast('酢がありません'); c.season('vinegar', 15); }
     else if (k === 'yeast') { if (!inv.yeast) return toast('酵母がありません'); sim.removeItem('yeast', 1); c.season('yeast', 5); }
-    else if (k === 'garlic') { if (!inv.crop_garlic) return toast('ニンニクがありません'); sim.removeItem('crop_garlic', 1); c.season('spice', 5); }
+    else if (k === 'garlic') { const sp = ['crop_garlic', 'crop_ginger', 'crop_chili', ...Object.keys(inv).filter((x) => x.startsWith('dried_') && ITEMS[x].herb)].find((x) => inv[x]); if (!sp) return toast('香辛料・ハーブがありません'); sim.removeItem(sp, 1); c.season('spice', 5); toast(`${ITEMS[sp].name}で香り付け`); }
     else if (k === 'serve') {
       const r = c.evaluate(); if (!r) return toast('何も入っていません');
       const fruit = c.items.find((x) => ITEMS[x.id]?.fruit)?.id;
@@ -514,7 +522,10 @@ function linkMode(kind, e) {
   if (link.a === e) { link = null; return toast('取り消しました'); }
   const a = link.a; link = null;
   if (kind === 'control') { const sensor = a.f.sensor ? a : e, target = a.f.sensor ? e : a; sim.factory.addRule(sensor.id, target.id); return toast(`${ITEMS[sensor.item].name} → ${ITEMS[target.item].name} を連携`); }
-  const S = kind === 'power' ? sim.power : sim.plumbing, item = kind === 'power' ? 'copper_wire' : 'iron_pipe', per = kind === 'power' ? 10 : 2;
+  const S = kind === 'power' ? sim.power : sim.plumbing, inv = sim.inventory;
+  // 持っている中で一番太い電線・配管を使う（太いほど電圧降下・圧力損失が小さい）
+  const item = kind === 'power' ? (['wire_6', 'wire_4', 'copper_wire', 'wire_1_5'].find((k) => inv[k]) ?? 'copper_wire') : (['pipe_25', 'iron_pipe', 'pipe_13'].find((k) => inv[k]) ?? 'iron_pipe'), per = kind === 'power' ? 10 : 2;
+  if (kind === 'power') sim.power.nextMM2 = ITEMS[item].mm2 ?? 2.5; else sim.plumbing.nextDia = ITEMS[item].dia ?? 20;
   const len = Math.hypot(a.x - e.x, a.y - e.y, a.z - e.z) * 1.15, need = Math.ceil(len / per);
   if (!sim.settings.infiniteItems && (sim.inventory[item]?.count ?? 0) < need) return toast(`${ITEMS[item].name}が${need}本必要です`);
   const r = S.connect(a, e); if (!r.ok) return toast(r.reason);
@@ -530,7 +541,7 @@ function vehicleActions(out) {
     out.push([d.boat ? `${T.name} ${(d.v * 3.6).toFixed(1)}km/h 喫水${(d.draft * 100).toFixed(0)}cm${d.swamped ? ' 浸水' : ''}${d.aground ? ' 座礁' : ''}${d.anchored ? ' 停泊中' : ''}` : `${T.name} ${(d.v * 3.6).toFixed(0)}km/h ${Math.round(d.rpm)}rpm ${d.gear}速 燃料${d.fuel.toFixed(1)}L 路面:${d.surface}(μ${(d.mu ?? 0).toFixed(2)})${d.wheelspin ? ' 空転' : ''}${d.sliding ? ' 横滑り' : ''}`, () => {}]);
     out.push(['降りる', () => { V.exit(); sim.player.x += 2; toast('降りた'); }]);
     if (d.boat && BOAT_TYPES[d.type].prop === 'sail') out.push([d.sail ? '帆を下ろす' : '帆を上げる', () => { d.sail = d.sail ? 0 : 1; }]);
-    if (d.boat) out.push([d.anchored ? 'いかりを上げる' : 'いかりを下ろす', () => { d.anchored = !d.anchored; }]);
+    if (d.boat && (sim.inventory.anchor || d.anchored)) out.push([d.anchored ? 'いかりを上げる' : 'いかりを下ろす', () => { d.anchored = !d.anchored; }]);
     if (VEHICLE_TYPES[d.type]?.bed && !d.v) out.push(['車中泊する', () => { const q = sim.furniture.sleepIn({ x: d.x, z: d.z, y: d.y, f: { kind: 'sofa' } }, sleepHoursUntilWake(), 0.5); afterTimeSkip(); toast(`車内で眠った（睡眠の質 ${(q * 100).toFixed(0)}%）`); }]);
     return;
   }
@@ -647,6 +658,7 @@ const actions = {
   drink() {
     const g = sim.groundInfo(...frontPos(1.5)), g2 = sim.groundInfo(sim.player.x, sim.player.z);
     if (g.water >= 0.03 || g2.water >= 0.03) { sim.body.drink(30); return toast('水を飲みました'); }
+    if (sim.inventory.bottle?.water > 0.25) { sim.inventory.bottle.water -= 0.25; sim.body.drink(25); sim.recalcWeight(); return toast(`水筒の水を飲みました（残り${sim.inventory.bottle.water.toFixed(2)}L）`); }
     if (sim.inventory.bucket?.water > 0.3) { sim.inventory.bucket.water -= 0.3; sim.body.drink(25); sim.recalcWeight(); return toast('バケツの水を飲みました'); }
     toast('近くに水がありません');
   },
@@ -684,7 +696,7 @@ function openCraft() { $('#craft').classList.toggle('open'); buildCraftList(); }
 function buildCraftList() {
   const list = Object.values(RECIPES).map((r) => {
     const c = sim.canCraft(r.id), it = ITEMS[r.out[0]];
-    return `<button class="recipe ${c.ok ? 'ok' : ''}" data-recipe="${r.id}" title="${c.reason ?? ''}"><b>${it.name}${r.out[1] > 1 ? '×' + r.out[1] : ''}</b><small>${Object.entries(r.in).map(([k, n]) => `${ITEMS[k].name}×${n}`).join(' ')}${r.station ? `｜${r.station === 'workbench' ? '作業台' : `炉${r.heat}℃`}` : ''}｜${Math.round(r.time / 60)}分</small>${c.ok ? '' : `<small class="ng">${c.reason}</small>`}</button>`;
+    return `<button class="recipe ${c.ok ? 'ok' : ''}" data-recipe="${r.id}" title="${c.reason ?? ''}"><b>${it.name}${r.out[1] > 1 ? '×' + r.out[1] : ''}</b><small>${Object.entries(r.in).map(([k, n]) => `${keyName(k)}×${n}`).join(' ')}${r.station ? `｜${r.station === 'furnace' ? `炉${r.heat}℃` : Object.values(ITEMS).find((x) => x.furniture === r.station)?.name ?? r.station}` : ''}｜${Math.round(r.time / 60)}分</small>${c.ok ? '' : `<small class="ng">${c.reason}</small>`}</button>`;
   }).join('');
   const tools = Object.entries(sim.inventory).filter(([k]) => ITEMS[k]?.cat === 'tool').map(([k, st]) => `${ITEMS[k].name} 耐久${Math.round((st.dur ?? 0) / ITEMS[k].maxDurability * 100)}%${ITEMS[k].sharp ? ` 切れ味${Math.round((st.sharp ?? 1) * 100)}%` : ''} 速さ${toolSpeed(k, st).toFixed(2)}`).join('<br>');
   const furn = Object.keys(sim.inventory).filter((k) => ITEMS[k]?.cat === 'furniture').map((k) => `<button data-placefurn="${k}">${ITEMS[k].name}を設置</button>`).join('');

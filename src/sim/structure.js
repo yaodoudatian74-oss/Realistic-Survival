@@ -5,7 +5,7 @@
 import { SIZE, CELL, idx } from './world.js';
 import { MATERIALS } from './materials.js';
 import { ITEMS } from './items.js';
-import { bestTool, wearTool } from './crafting.js';
+import { bestTool, wearTool, haveCount, consumeKey, keyName } from './crafting.js';
 import { clamp } from '../core/rng.js';
 
 export const STORY = 3;
@@ -15,19 +15,30 @@ export const PARTS = {
   found_stone: { kind: 'found', name: '束石基礎（木造向け）', mat: 'stone', dims: [0.8, 0.4, 0.8], recipe: { stone_block: 16, gravel: 4 }, steps: ['survey', 'level', 'transport', 'foundation', 'cure'] },
   dock:        { kind: 'found', name: '船着き場（杭桟橋）', mat: 'wood_oak', dims: [2, 0.25, 2], recipe: { plank_oak: 10, beam_oak: 4 }, steps: ['transport', 'foundation'], dock: true },
   found_slab:  { kind: 'found', name: '石の土間基礎（石・レンガ造向け）', mat: 'stone', dims: [2, 0.3, 2], recipe: { stone_block: 50, gravel: 12 }, steps: ['survey', 'level', 'transport', 'foundation', 'cure'] },
-  post_pine:   { kind: 'post', name: '柱（マツ12cm角）', mat: 'wood_pine', sec: 0.12, recipe: { post_pine: 1 }, fasteners: 8 },
+  post_pine:   { kind: 'post', name: '柱（12cm角・樹種は材料による）', mat: 'wood_pine', sec: 0.12, recipe: { '#post': 1 }, fasteners: 8 },
   post_oak:    { kind: 'post', name: '柱（ナラ15cm角）', mat: 'wood_oak', sec: 0.15, recipe: { post_oak: 1 }, fasteners: 8 },
-  beam_pine:   { kind: 'beam', name: '梁（マツ10×20cm）', mat: 'wood_pine', b: 0.1, h: 0.2, recipe: { beam_pine: 1 }, fasteners: 12 },
+  beam_pine:   { kind: 'beam', name: '梁（10×20cm・樹種は材料による）', mat: 'wood_pine', b: 0.1, h: 0.2, recipe: { '#beam': 1 }, fasteners: 12 },
+  beam_glulam: { kind: 'beam', name: '集成材の梁（12×30cm）', mat: 'wood_pine', b: 0.12, h: 0.3, recipe: { glulam_beam: 1 }, fasteners: 16, laminated: 1.3 },
   beam_oak:    { kind: 'beam', name: '梁（ナラ12×24cm）', mat: 'wood_oak', b: 0.12, h: 0.24, recipe: { beam_oak: 1 }, fasteners: 12 },
-  floor_pine:  { kind: 'floor', name: '床（マツ板2cm）', mat: 'wood_pine', t: 0.02, recipe: { plank_pine: 10 }, fasteners: 40 },
+  floor_pine:  { kind: 'floor', name: '床（板2cm・樹種は材料による）', mat: 'wood_pine', t: 0.02, recipe: { '#plank': 10 }, fasteners: 40 },
+  floor_tile:  { kind: 'floor', name: 'タイル床', mat: 'brick', t: 0.06, recipe: { ceramic_tile: 40, mortar: 2 }, fasteners: 0 },
   floor_oak:   { kind: 'floor', name: '床（ナラ板3cm）', mat: 'wood_oak', t: 0.03, recipe: { plank_oak: 10 }, fasteners: 40 },
   floor_stone: { kind: 'floor', name: '石張り床', mat: 'stone', t: 0.1, recipe: { stone_block: 20 }, fasteners: 0 },
-  wall_plank:  { kind: 'wall', name: '板壁', mat: 'wood_pine', t: 0.02, frame: 2, recipe: { plank_pine: 15, beam_pine: 2 }, fasteners: 60, racking: 3 },
+  wall_adobe:  { kind: 'wall', name: '日干しレンガ壁（30cm）', mat: 'adobe', t: 0.3, recipe: { adobe_brick: 60, clay: 4 }, fasteners: 0, racking: 8, masonry: true },
+  wall_concrete: { kind: 'wall', name: 'コンクリート壁（15cm）', mat: 'concrete', t: 0.15, recipe: { concrete_mix: 24 }, fasteners: 0, racking: 40, masonry: true },
+  wall_plywood: { kind: 'wall', name: '合板の壁（耐力壁）', mat: 'wood_pine', t: 0.024, frame: 2, recipe: { plywood: 3, '#beam': 2 }, fasteners: 50, racking: 7 },
+  fence:       { kind: 'wall', name: '柵（高さ1.2m）', mat: 'wood_pine', t: 0.05, recipe: { fence_rail: 3, '#post': 1 }, fasteners: 12, racking: 1, h: 1.2 },
+  gate:        { kind: 'wall', name: '門扉', mat: 'wood_pine', t: 0.05, recipe: { fence_rail: 3, '#post': 1, hinge: 2 }, fasteners: 12, racking: 0.8, h: 1.2, door: 1.2, openable: true },
+  wall_plank:  { kind: 'wall', name: '板壁', mat: 'wood_pine', t: 0.02, frame: 2, recipe: { '#plank': 15, '#beam': 2 }, fasteners: 60, racking: 3 },
   wall_stone:  { kind: 'wall', name: '石壁（20cm）', mat: 'stone', t: 0.2, recipe: { stone_block: 75, clay: 6 }, fasteners: 0, racking: 25, masonry: true },
   wall_brick:  { kind: 'wall', name: 'レンガ壁（10cm）', mat: 'brick', t: 0.1, recipe: { brick: 480, clay: 4 }, fasteners: 0, racking: 15, masonry: true },
   window:      { kind: 'wall', name: 'ガラス窓付き壁', mat: 'wood_pine', t: 0.02, frame: 2, recipe: { plank_pine: 10, beam_pine: 2, glass_pane: 2, hinge: 2 }, fasteners: 40, racking: 1.5, glass: 2, openable: true },
   door:        { kind: 'wall', name: '木のドア付き壁', mat: 'wood_oak', t: 0.04, frame: 2, recipe: { plank_oak: 8, beam_pine: 2, hinge: 3 }, fasteners: 40, racking: 1.2, door: 1.8, openable: true },
-  roof_plank:  { kind: 'roof', name: '板屋根', mat: 'wood_pine', t: 0.02, recipe: { plank_pine: 10 }, fasteners: 40 },
+  roof_plank:  { kind: 'roof', name: '板屋根', mat: 'wood_pine', t: 0.02, recipe: { '#plank': 10 }, fasteners: 40 },
+  roof_tile:   { kind: 'roof', name: '瓦屋根', mat: 'brick', t: 0.03, purlin: true, recipe: { roof_tile: 44, '#beam': 1 }, fasteners: 0, ties: 20, waterproof: 0.95 },
+  roof_slate:  { kind: 'roof', name: 'スレート屋根', mat: 'stone', t: 0.016, purlin: true, recipe: { slate_tile: 40, '#beam': 1 }, fasteners: 40, waterproof: 0.98 },
+  roof_galvanized: { kind: 'roof', name: '亜鉛めっき鋼板屋根', mat: 'iron', t: 0.002, purlin: true, recipe: { galvanized_sheet: 2, '#beam': 1 }, fasteners: 30, fastener: 'screw', waterproof: 1, galvanized: true },
+  found_concrete: { kind: 'found', name: 'コンクリート基礎', mat: 'concrete', dims: [2, 0.4, 2], recipe: { concrete_mix: 30, gravel: 8 }, steps: ['survey', 'level', 'transport', 'foundation', 'cure'] },
   roof_thatch: { kind: 'roof', name: 'かやぶき屋根', mat: 'fiber', t: 0.3, density: 120, recipe: { thatch: 12, rope: 1 }, fasteners: 0, ties: 8, waterproof: 0.8 },
   roof_metal:  { kind: 'roof', name: '鉄板屋根（母屋付き）', mat: 'iron', t: 0.002, purlin: true, recipe: { iron_sheet: 2, beam_pine: 1 }, fasteners: 30, fastener: 'screw', waterproof: 1 },
   roof_glass:  { kind: 'roof', name: 'ガラス屋根（温室）', mat: 'glass', t: 0.008, purlin: true, recipe: { glass_pane: 4, beam_pine: 1 }, fasteners: 20, fastener: 'screw', waterproof: 1, glass: 4 },
@@ -133,8 +144,9 @@ export class StructureSystem {
     return out;
   }
   // ===== 物理量 =====
+  matOf(p) { return p.wood ?? PARTS[p.type].mat; }
   partMass(p) {
-    const s = PARTS[p.type], m = MATERIALS[s.mat], dens = s.density ?? m.density;
+    const s = PARTS[p.type], m = MATERIALS[this.matOf(p)], dens = s.density ?? m.density;
     let v;
     switch (s.kind) {
       case 'found': v = s.dims[0] * s.dims[1] * s.dims[2]; break;
@@ -160,7 +172,7 @@ export class StructureSystem {
   }
   // 部品自体の耐力（N）とたわみ判定
   capacity(p, load) {
-    const s = PARTS[p.type], m = MATERIALS[s.mat], f = this.strengthFactor(p);
+    const s = PARTS[p.type], m = MATERIALS[this.matOf(p)], f = this.strengthFactor(p) * (s.laminated ?? 1);
     const E = m.elasticity * 1e9, fs = m.strength * 1e6 * f / SF;
     switch (s.kind) {
       case 'found': return { cap: Math.max(1, m.strength * 1e6 * s.dims[0] * s.dims[2] * 0.3 * f / SF), mode: '圧縮' };
@@ -200,7 +212,7 @@ export class StructureSystem {
     if (['found', 'post'].includes(s.kind) || s.masonry || s.kind === 'floor' && s.mat === 'stone') return Infinity;
     if (s.ties) return s.ties * 1.5e3 * (p.fastened ? 1 : 0.3);
     const n = Math.ceil((s.fasteners ?? 0) * this.recipeScale());
-    const per = p.fastener === 'screw' ? 1.0e3 : p.fastener === 'nail' ? 0.6e3 : 0.15e3; // 留め具なし＝ほぞ・自重のみ
+    const per = p.fastener === 'screw' ? 1.0e3 : p.fastener === 'nail' ? 0.6e3 : p.fastener === 'peg' ? 0.4e3 : 0.15e3; // 木栓0.4kN、留め具なし＝ほぞ・自重のみ
     return Math.max(300, n * per) * (p.glued ? 1.5 : 1) * this.strengthFactor(p);
   }
   // 地盤の支持力（第47章の地盤強度 × 300kPa × 接地面積）。整地していない凸凹地盤は半減
@@ -251,6 +263,7 @@ export class StructureSystem {
     const res = [];
     for (const p of parts) {
       const { cap, mode, defl, deflLimit } = this.capacity(p, p._load);
+      void 0;
       let u = p._load / cap, why = mode;
       const jc = this.jointCapacity(p);
       if (p.kind !== 'found' && p.kind !== 'post') { const uj = p._load / Math.max(1, p._supports.length) / jc; if (uj > u) { u = uj; why = '接合部'; } }
@@ -299,7 +312,7 @@ export class StructureSystem {
   // 壁の通過判定（閉じたドア・窓・壁は通れない）
   blocks(x0, z0, x1, z1, feetY) {
     const lv = (cxz) => cxz;
-    const check = (k) => { const p = this.parts.get(k); return p && p.state === 'built' && !p.failed && !(p.open && PARTS[p.type].door) && feetY < p.y + STORY - 0.2 && feetY > p.y - 1.2; };
+    const check = (k) => { const p = this.parts.get(k); return p && p.state === 'built' && !p.failed && !(p.open && PARTS[p.type].door) && feetY < p.y + (PARTS[p.type].h ?? STORY) - 0.2 && feetY > p.y - 1.2; };
     const ax = Math.floor(x0 / CELL), bx = Math.floor(x1 / CELL), az = Math.floor(z0 / CELL), bz = Math.floor(z1 / CELL);
     for (let l = 0; l < 4; l++) {
       if (ax !== bx && check(`W:${Math.max(ax, bx)},${az},${l},w`)) return true;
@@ -327,7 +340,8 @@ export class StructureSystem {
   toDebris(p) {
     if (!this.sim.entities) return;
     const [x, y, z] = this.centerOf(p);
-    for (const [id, n] of Object.entries(p.recipeUsed ?? {})) {
+    for (const [id0, n] of Object.entries(p.recipeUsed ?? {})) {
+      const w0 = (p.wood ?? PARTS[p.type].mat).replace('wood_', ''); const id = id0.startsWith('#') ? (id0 === '#stone' ? 'stone' : `${id0.slice(1)}_${w0}`) : id0;
       const it = ITEMS[id]; if (!it || it.cat === 'fastener') continue;
       const keep = Math.ceil(n * 0.5); // 半分は破損
       for (let k = 0; k < Math.min(keep, 6); k++) this.sim.entities.spawn(id, x + (Math.random() - 0.5) * 2, y + 0.5 + k * 0.2, z + (Math.random() - 0.5) * 2, { qty: Math.ceil(keep / Math.min(keep, 6)), wear: 0.5 });
@@ -377,6 +391,7 @@ export class StructureSystem {
     if (L <= 3) return 'nail';
     if (inv.screw?.count > 0 && inv.screwdriver?.count > 0) return 'screw';
     if (inv.nail?.count > 0) return 'nail';
+    if (inv.wooden_peg?.count > 0 && bestTool(inv, 'shape')) return 'peg';
     return null;
   }
   place(type, pos) {
@@ -386,10 +401,10 @@ export class StructureSystem {
     const spec = PARTS[type];
     const fastener = spec.fasteners ? (spec.fastener === 'screw' ? 'screw' : this.chooseFastener(inv)) : null;
     p.fastener = fastener ?? 'none';
-    const need = this.recipeFor(type, spec.fasteners && fastener ? fastener : null);
+    const need = this.recipeFor(type, spec.fasteners && fastener ? (fastener === 'peg' ? 'wooden_peg' : fastener) : null);
     p.recipeUsed = need;
     if (!p.steps.length) {
-      if (!free) { const miss = this.missing(need); if (miss) return { ok: false, reason: `材料不足：${miss}` }; this.consume(need); }
+      if (!free) { const miss = this.missing(need); if (miss) return { ok: false, reason: `材料不足：${miss}` }; this.consume(need, p); }
       p.state = 'built'; p.fastened = true; p.leveled = true;
     }
     this.parts.set(keyOf(p), p); this.version++;
@@ -398,14 +413,15 @@ export class StructureSystem {
   }
   missing(need) {
     const inv = this.sim.inventory; const out = [];
-    for (const [id, n] of Object.entries(need)) if ((inv[id]?.count ?? 0) < n) out.push(`${ITEMS[id]?.name ?? id}×${n - (inv[id]?.count ?? 0)}`);
+    for (const [id, n] of Object.entries(need)) if (haveCount(inv, id) < n) out.push(`${keyName(id)}×${n - haveCount(inv, id)}`);
     return out.length ? out.join('、') : null;
   }
-  consume(need) { for (const [id, n] of Object.entries(need)) this.sim.removeItem(id, n); }
+  // 消費した木材の樹種を記録し、部品の強度・重さ・耐久に反映する
+  consume(need, part) { for (const [id, n] of Object.entries(need)) { const used = consumeKey(this.sim, id, n); const wood = used.map((k) => ITEMS[k]?.material).find((m) => m?.startsWith('wood_')); if (part && wood && id.startsWith('#')) part.wood = wood; } }
   remove(p) {
     // 撤去：材料の約7割を回収（解体で一部破損）
     this.parts.delete(keyOf(p));
-    if (p.state === 'built' || p.step > 0) for (const [id, n] of Object.entries(p.recipeUsed ?? {})) { const back = ITEMS[id]?.cat === 'fastener' ? 0 : Math.floor(n * 0.7); if (back > 0) this.sim.addItem(id, back); }
+    if (p.state === 'built' || p.step > 0) for (const [id, n] of Object.entries(p.recipeUsed ?? {})) { const real = id.startsWith('#') ? (id === '#stone' ? 'stone' : `${id.slice(1)}_${(p.wood ?? PARTS[p.type].mat).replace('wood_', '')}`) : id; const back = ITEMS[real]?.cat === 'fastener' ? 0 : Math.floor(n * 0.7); if (back > 0 && ITEMS[real]) this.sim.addItem(real, back); }
     this.version++;
     return this.resolve();
   }
@@ -427,7 +443,7 @@ export class StructureSystem {
     }
     if (stepId === 'transport' && !free) {
       const miss = this.missing(p.recipeUsed); if (miss) return { ok: false, reason: `材料不足：${miss}` };
-      this.consume(p.recipeUsed);
+      this.consume(p.recipeUsed, p);
     }
     let dur = info.time / speed;
     if (stepId === 'fasten') dur = info.time * Math.ceil((PARTS[p.type].fasteners || PARTS[p.type].ties || 4) * this.recipeScale()) / speed * (this.level >= 8 ? 2 : 1);
@@ -491,7 +507,7 @@ export class StructureSystem {
     let changed = false;
     for (const p of this.parts.values()) {
       if (p.state !== 'built') continue;
-      const s = PARTS[p.type], m = s.mat;
+      const s = PARTS[p.type], m = p.wood ?? s.mat;
       const cells = this.cellsTouching(p); const [cx, cz] = cells[cells.length - 1];
       const i = idx(clamp(cx, 0, SIZE - 1), clamp(cz, 0, SIZE - 1));
       const T = ctx.airTemp(i);
@@ -506,7 +522,7 @@ export class StructureSystem {
         const rot = Math.max(0, p.moisture - 0.22) * (1 - p.waterproof * 0.8) * 0.004;
         p.durability = clamp(p.durability - rot * days, 0, 1);
       }
-      if (m === 'iron') { p.rust = clamp(p.rust + (exposed ? 0.003 : 0.0005) * (0.3 + w.humidity) * (1 - p.paint * 0.9) * days, 0, 1); p.durability = clamp(p.durability - p.rust * 0.0005 * days, 0, 1); }
+      if (m === 'iron') { p.rust = clamp(p.rust + (exposed ? 0.003 : 0.0005) * (0.3 + w.humidity) * (1 - p.paint * 0.9) * (s.galvanized ? 0.1 : 1) * days, 0, 1); p.durability = clamp(p.durability - p.rust * 0.0005 * days, 0, 1); }
       if (exposed) {
         p.paint = Math.max(0, p.paint - 0.0012 * days * (1 + w.precip));
         p.waterproof = Math.max(0, p.waterproof - (s.waterproof ? 0.0002 : 0.0008) * days);

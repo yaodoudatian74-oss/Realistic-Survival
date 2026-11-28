@@ -20,10 +20,16 @@ export const MATERIALS = {
   coal:      { density: 1350, hardness: 2.0, strength: 5,   elasticity: 3,   friction: 0.5,  heatRes: 0,    conductivity: 0.3,  absorb: 0.1,  dryRate: 0.05,  flammability: 1.0, durability: 0.5, roughness: 0.6, reflectance: 0.05 },
   ore:       { density: 4000, hardness: 5.5, strength: 120, elasticity: 60,  friction: 0.6,  heatRes: 1500, conductivity: 3,    absorb: 0.02, dryRate: 0.1,   flammability: 0,   durability: 0.98, roughness: 0.8, reflectance: 0.25 },
   food:      { density: 900,  hardness: 0.3, strength: 0.5, elasticity: 0.1, friction: 0.5,  heatRes: 100,  conductivity: 0.5,  absorb: 0.3,  dryRate: 0.02,  flammability: 0.3, durability: 0.2, roughness: 0.4, reflectance: 0.2 },
+  adobe:     { density: 1600, hardness: 1.5, strength: 2.5, elasticity: 1,   friction: 0.6,  heatRes: 900,  conductivity: 0.6,  absorb: 0.25, dryRate: 0.01,  flammability: 0,   durability: 0.6, roughness: 0.85, reflectance: 0.3 },
+  concrete:  { density: 2350, hardness: 5.0, strength: 30,  elasticity: 30,  friction: 0.6,  heatRes: 1000, conductivity: 1.7,  absorb: 0.1,  dryRate: 0.02,  flammability: 0,   durability: 0.97, roughness: 0.7, reflectance: 0.3 },
+  wood_birch: { density: 650, hardness: 2.8, strength: 100, elasticity: 13.5, friction: 0.45, heatRes: 250, conductivity: 0.15, absorb: 0.65, dryRate: 0.025, flammability: 0.85, durability: 0.25, roughness: 0.6, reflectance: 0.3 },
+  wood_palm: { density: 550,  hardness: 1.5, strength: 45,  elasticity: 6,   friction: 0.5,  heatRes: 250,  conductivity: 0.13, absorb: 0.8,  dryRate: 0.03,  flammability: 0.8, durability: 0.3, roughness: 0.9, reflectance: 0.2 },
   water:     { density: 1000, hardness: 0,   strength: 0,   elasticity: 0,   friction: 0.01, heatRes: 100,  conductivity: 0.6,  absorb: 0,    dryRate: 1,     flammability: 0,   durability: 1,   roughness: 0,   reflectance: 0.06 },
 };
 
 // アルキメデスの原理：完全没水時の浮力比 (>1 なら浮く)
+import { WOODS } from './catalog.js';
+for (const [id, , dens, bend, E, decay] of WOODS) MATERIALS[`wood_${id}`] = { density: dens, hardness: dens / 250, strength: bend, elasticity: E, friction: 0.45, heatRes: 250, conductivity: 0.04 + dens * 0.00017, absorb: 0.6, dryRate: 0.012 + (900 - dens) * 0.00003, flammability: 0.85, durability: decay, roughness: 0.7, reflectance: 0.12 + (800 - dens) * 0.0002 };
 export function floats(materialId) {
   return MATERIALS[materialId].density < MATERIALS.water.density;
 }

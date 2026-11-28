@@ -10,8 +10,10 @@ export const DEVICES = {
   battery: { role: 'store', wh: 5000, maxW: 2500, eff: 0.92 }, power_panel: { role: 'panel', breakerA: 32 },
   electric_lamp: { role: 'load', w: 60, prio: 3, light: 800 }, fridge: { role: 'load', w: 120, prio: 5 }, freezer: { role: 'load', w: 150, prio: 5 },
   washing_machine: { role: 'load', w: 500, prio: 1, water: 50 }, electric_stove: { role: 'load', w: 2000, prio: 2, heat: true }, heater: { role: 'load', w: 1500, prio: 1, heat: true },
-  air_conditioner: { role: 'load', w: 900, prio: 1, cop: 3 }, water_pump: { role: 'load', w: 750, prio: 4 }, water_heater: { role: 'load', w: 2000, prio: 2 },
+  air_conditioner: { role: 'load', w: 900, prio: 1, cop: 3 }, water_pump: { role: 'load', w: 750, prio: 4 }, pump_large: { role: 'load', w: 1500, prio: 4 }, water_heater: { role: 'load', w: 2000, prio: 2 },
   charger: { role: 'load', w: 200, prio: 2 }, machine: { role: 'load', w: 0, prio: 2 },
+  led_lamp: { role: 'load', w: 10, prio: 3, light: 800 }, solar_panel_poly: { role: 'gen', area: 1.6, eff: 0.17, rated: 280 }, battery_lead: { role: 'store', wh: 2400, maxW: 1200, eff: 0.8 },
+  fan: { role: 'load', w: 40, prio: 1 }, dehumidifier: { role: 'load', w: 250, prio: 1 }, electric_kettle: { role: 'load', w: 1200, prio: 2, heat: true }, electric_oven: { role: 'load', w: 2000, prio: 2, heat: true },
 };
 export class PowerSystem {
   constructor(sim) { this.sim = sim; this.wires = []; this.meter = { genWh: 0, useWh: 0 }; this.grids = []; this.events = []; }
@@ -20,7 +22,7 @@ export class PowerSystem {
     const len = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1.15;
     if (len > 60) return { ok: false, reason: '60m以上は配線できません' };
     if (this.wires.some((w) => (w.a === a.id && w.b === b.id) || (w.a === b.id && w.b === a.id))) return { ok: false, reason: '既に配線済み' };
-    this.wires.push({ a: a.id, b: b.id, len, mm2: WIRE_MM2 }); return { ok: true, len };
+    this.wires.push({ a: a.id, b: b.id, len, mm2: this.nextMM2 ?? WIRE_MM2 }); return { ok: true, len };
   }
   disconnect(e) { this.wires = this.wires.filter((w) => w.a !== e.id && w.b !== e.id); }
   // 連結成分（ひとつの電力網）を求める
@@ -36,7 +38,7 @@ export class PowerSystem {
     const sim = this.sim, f = e.f, D = DEVICES[f.power];
     const i = idx(clamp(Math.floor(e.x / CELL), 0, SIZE - 1), clamp(Math.floor(e.z / CELL), 0, SIZE - 1));
     switch (f.power) {
-      case 'solar_panel': {
+      case 'solar_panel_poly': case 'solar_panel': {
         const alt = sim.time.sunPosition().altitude; if (alt <= 0) return 0;
         const irr = 1000 * Math.sin(alt) * (1 - 0.75 * sim.weather.cloudCover) * (1 - sim.weather.precip * 0.5);
         const snow = (f.snow ?? 0) > 0.01 ? 0.05 : 1; // 雪が積もると発電しない
@@ -75,13 +77,13 @@ export class PowerSystem {
     const h = dt / 3600;
     this.grids = [];
     for (const comp of this.components()) {
-      const gens = comp.filter((e) => DEVICES[e.f.power].role === 'gen'), loads = comp.filter((e) => DEVICES[e.f.power].role === 'load'), bats = comp.filter((e) => e.f.power === 'battery'), panel = comp.find((e) => e.f.power === 'power_panel');
+      const gens = comp.filter((e) => DEVICES[e.f.power].role === 'gen'), loads = comp.filter((e) => DEVICES[e.f.power].role === 'load'), bats = comp.filter((e) => DEVICES[e.f.power].role === 'store'), panel = comp.find((e) => e.f.power === 'power_panel');
       let gen = 0; for (const g of gens) { g.f.output = this.generation(g); gen += g.f.output; if (g.f.power === 'generator' && g.f.on) { g.f.fuel = Math.max(0, (g.f.fuel ?? 0) - DEVICES.generator.fuelLph * h * (0.3 + 0.7 * Math.min(1, g.f.output / DEVICES.generator.rated))); if (g.f.fuel <= 0) g.f.on = false; } }
       // 電線の抵抗による電圧降下：機器ごとに配線経路の長さで計算
-      const wireLen = (e) => this.wires.filter((w) => w.a === e.id || w.b === e.id).reduce((s, w) => s + w.len, 0);
+      const wireLen = (e) => this.wires.filter((w) => w.a === e.id || w.b === e.id).reduce((s, w) => s + w.len * WIRE_MM2 / (w.mm2 ?? WIRE_MM2), 0); // 太い電線ほど抵抗が小さい（2.5mm²換算の長さ）
       let want = 0; for (const l of loads) { l.f.powered = false; want += this.demand(l); }
       // バッテリー：余剰で充電、不足で放電（最大出力・効率）
-      let batAvail = 0; for (const b of bats) batAvail += Math.min(DEVICES.battery.maxW, (b.f.wh ?? 0) / Math.max(h, 1e-6) * 0.999);
+      let batAvail = 0; for (const b of bats) batAvail += Math.min(DEVICES[b.f.power].maxW, (b.f.wh ?? 0) / Math.max(h, 1e-6) * 0.999);
       let supply = gen + batAvail;
       // 自動電力管理：不足時は優先度の低い機器から止める
       const order = [...loads].sort((a, b) => DEVICES[b.f.power].prio - DEVICES[a.f.power].prio);
@@ -95,9 +97,10 @@ export class PowerSystem {
       const net = gen - used;
       for (const b of bats) {
         b.f.wh = b.f.wh ?? 0;
-        if (net > 0) b.f.wh = Math.min(DEVICES.battery.wh, b.f.wh + Math.min(net / bats.length, DEVICES.battery.maxW) * h * DEVICES.battery.eff);
-        else b.f.wh = Math.max(0, b.f.wh + net / bats.length * h / DEVICES.battery.eff);
-        b.f.soc = b.f.wh / DEVICES.battery.wh;
+        const B = DEVICES[b.f.power];
+        if (net > 0) b.f.wh = Math.min(B.wh, b.f.wh + Math.min(net / bats.length, B.maxW) * h * B.eff);
+        else b.f.wh = Math.max(0, b.f.wh + net / bats.length * h / B.eff);
+        b.f.soc = b.f.wh / B.wh;
       }
       this.meter.genWh += gen * h; this.meter.useWh += used * h;
       if (panel) Object.assign(panel.f, { genW: gen, useW: used, amps, soc: bats.length ? bats.reduce((s, b) => s + b.f.soc, 0) / bats.length : null, shed: shed.length });

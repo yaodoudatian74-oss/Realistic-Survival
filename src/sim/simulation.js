@@ -10,11 +10,13 @@ import { LODScheduler } from './lod.js';
 import { defaultSettings, needsMultiplier } from '../core/config.js';
 import { clamp } from '../core/rng.js';
 import { ITEMS, itemByName } from './items.js';
+import { ROCKS, ORES_EXT } from './catalog.js';
 import { EntitySystem } from './entities.js';
 import { StructureSystem } from './structure.js';
 import { IndoorSystem } from './indoor.js';
 import { FurnitureSystem } from './furniture.js';
-import { RECIPES, bestTool, wearTool, sawYield } from './crafting.js';
+import { RECIPES, bestTool, wearTool, sawYield, haveCount, consumeKey, keyName } from './crafting.js';
+import { CROPS, FRUIT_TREES } from './farming.js';
 import { FarmSystem } from './farming.js';
 import { AnimalSystem } from './animals.js';
 import { FishingSystem } from './fishing.js';
@@ -27,7 +29,7 @@ import { VehicleSystem } from './vehicles.js';
 import { Underground } from './underground.js';
 
 const SOIL_ITEM = ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'];
-const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt'];
+const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt', ...ORES_EXT.map((o) => o[0])];
 const FRUIT = { oak: 'nut', birch: 'nut', pine: 'nut', palm: 'date', cactus: 'cactus_fruit' };
 
 export class Simulation {
@@ -227,7 +229,8 @@ export class Simulation {
     amount *= tool ? Math.min(1.5, tool.speed) : hard ? 0.15 : 0.4;
     if (tool) wearTool(this.inventory, tool.id, 1);
     this.world.height[i] -= amount; this.dirtyCells.add(i);
-    const id = layer.ore ? ORE_ITEM[layer.ore] : SOIL_ITEM[layer.soil];
+    // 岩盤は地域の岩石（3割は割れた雑石）
+    const id = layer.ore ? ORE_ITEM[layer.ore] : layer.soil === SOIL.ROCK && Math.random() < 0.7 ? `rock_${ROCKS[this.world.rock[i]][0]}` : SOIL_ITEM[layer.soil];
     this.addItem(id, 1);
     this.changes.dug++;
     return { cell: i, material: ITEMS[id].name, id, tool: tool?.id ?? null };
@@ -280,6 +283,9 @@ export class Simulation {
     const p = this.plants.nearest(wx, wz, 4, (q) => q.fruit > 0.3 || (SPECIES[q.sp].kind === 'herb' && q.stage === 3) || (q.sap > 0.3 && ['pine', 'birch'].includes(SPECIES[q.sp].id)));
     if (!p) return null;
     const sp = SPECIES[p.sp];
+    // 森の野生の果樹・野原の作物の原種：まれに果実や種が見つかる（果樹園・畑の始まり）
+    if (sp.kind === 'tree' && p.fruit > 0.3 && Math.random() < 0.25) { const wild = FRUIT_TREES.filter((t) => t.ripe === this.time.seasonIndex && (t.frostHardy || this.world.biome[this.plants.cellOf(p)] !== 2)); if (wild.length) { const t = wild[Math.floor(Math.random() * wild.length)]; this.addItem(`fruit_${t.id}`, 2); p.fruit = 0; return { msg: `野生の${t.name}の実を見つけた` }; } }
+    if (sp.kind === 'herb' && p.stage === 3 && Math.random() < 0.2) { const c = CROPS.filter((x) => x.seasons.includes(this.time.seasonIndex)); const pick = c[Math.floor(Math.random() * c.length)]; if (pick) { this.addItem(`cseed_${pick.id}`, 3); p.h *= 0.3; return { msg: `${pick.name}の原種の種を見つけた` }; } }
     if (p.fruit > 0.3) { const id = FRUIT[sp.id] ?? 'nut'; const n = 1 + Math.floor(p.fruit * 3); this.addItem(id, n); p.fruit = 0; return { msg: `${sp.name}の${ITEMS[id].name}を${n}個採取` }; }
     if (p.sap > 0.3) { this.addItem('resin', 1); p.sap -= 0.3; return { msg: `${sp.name}から樹脂を採取` }; }
     this.addItem('fiber', 2); this.addItem(`seed_${sp.id}`, 1); p.h *= 0.3; return { msg: `${sp.name}から植物繊維と種を採取` };
@@ -289,16 +295,16 @@ export class Simulation {
   canCraft(id) {
     const r = RECIPES[id], inv = this.inventory, free = this.settings.infiniteItems;
     if (r.station && !this.stationNear(r.station)) return { ok: false, reason: `${Object.values(ITEMS).find((x) => x.furniture === r.station)?.name ?? r.station}の近くで作業してください` };
-    for (const k of Object.keys(r.in)) if (this.inventory[k] && !isUsable(this.inventory[k])) return { ok: false, reason: `${ITEMS[k].name}は傷んでいて使えません` };
+    for (const k of Object.keys(r.in)) if (!k.startsWith('#') && this.inventory[k] && !isUsable(this.inventory[k])) return { ok: false, reason: `${ITEMS[k].name}は傷んでいて使えません` };
     if (r.tool && !bestTool(inv, r.tool) && !free) return { ok: false, reason: '必要な道具がありません' };
-    if (!free) { const miss = Object.entries(r.in).filter(([k, n]) => (inv[k]?.count ?? 0) < n); if (miss.length) return { ok: false, reason: '材料不足：' + miss.map(([k, n]) => `${ITEMS[k].name}×${n - (inv[k]?.count ?? 0)}`).join('、') }; }
+    if (!free) { const miss = Object.entries(r.in).filter(([k, n]) => haveCount(inv, k) < n); if (miss.length) return { ok: false, reason: '材料不足：' + miss.map(([k, n]) => `${keyName(k)}×${n - haveCount(inv, k)}`).join('、') }; }
     return { ok: true };
   }
   craft(id) {
     const r = RECIPES[id];
     const c = this.canCraft(id); if (!c.ok) return c;
     if (r.station === 'furnace') return this.furniture.startJob(this.stationNear('furnace'), id);
-    if (!this.settings.infiniteItems) for (const [k, n] of Object.entries(r.in)) this.removeItem(k, n);
+    if (!this.settings.infiniteItems) for (const [k, n] of Object.entries(r.in)) consumeKey(this, k, n);
     const t = r.tool ? bestTool(this.inventory, r.tool) : null;
     const dur = r.time / (t?.speed ?? 1);
     if (t) wearTool(this.inventory, t.id, Math.ceil(dur / 600));
@@ -324,7 +330,7 @@ export class Simulation {
     this.body.fatigue = Math.min(100, this.body.fatigue + dur / 3600 * 8);
     this.entities.remove(e);
     this.entities.spawn(y.id, e.x, e.y + 0.3, e.z, { qty: y.count, moisture: e.moisture });
-    this.addItem('firewood', Math.min(20, Math.max(1, Math.round(e.log.volume * 0.3 / 0.004))));
+    const fw = `firewood_${e.log.wood.replace('wood_', '')}`; this.addItem(ITEMS[fw] ? fw : 'firewood', Math.min(20, Math.max(1, Math.round(e.log.volume * 0.3 / 0.004)))); // 端材は樹種ごとの薪に
     return { ok: true, id: y.id, count: y.count, minutes: Math.round(dur / 60) };
   }
   // 拾う：小さな物は背負い袋へ、大きな物は手で持つ
@@ -335,9 +341,10 @@ export class Simulation {
     const r = this.entities.pickUp(e); return r.ok ? { ok: true, msg: `${it.name}を持った` } : r;
   }
   sharpenTools() {
-    if (!(this.inventory.whetstone?.count > 0)) return { ok: false, reason: '砥石がありません' };
+    const stone = ['whetstone', 'pumice_stone'].find((k) => this.inventory[k]?.count > 0);
+    if (!stone) return { ok: false, reason: '砥石がありません' };
     let n = 0; for (const [id, st] of Object.entries(this.inventory)) if (ITEMS[id]?.sharp) { st.sharp = 1; n++; }
-    wearTool(this.inventory, 'whetstone', n); this.catchUp(600 * n);
+    wearTool(this.inventory, stone, n); this.catchUp(600 * n);
     return { ok: true, n };
   }
   // 所持品はアイテムIDで管理（重量は第94章の定義から算出）。旧セーブの名前キーも受け付ける
@@ -357,6 +364,7 @@ export class Simulation {
   recalcWeight() {
     let kg = 0; for (const [id, st] of Object.entries(this.inventory)) kg += (ITEMS[id]?.mass ?? 0) * st.count + (st.water ?? 0);
     this.body.carried = kg + (this.entities?.heldMass() ?? 0);
+    this.body.capacity = 25 + Object.keys(this.inventory).reduce((s, k) => s + (ITEMS[k]?.carryBonus ?? 0), 0); // リュック・袋で持てる量が増える
   }
   groundInfo(wx, wz) {
     const i = idx(clamp((wx / CELL) | 0, 0, SIZE - 1), clamp((wz / CELL) | 0, 0, SIZE - 1));

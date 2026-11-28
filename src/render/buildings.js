@@ -45,7 +45,7 @@ export class BuildingRenderer {
   box(w, h, d, mat, x, y, z, ry = 0) { const m = new THREE.Mesh(this.geo.box, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; return m; }
   // 部品の形状
   partMesh(p) {
-    const s = PARTS[p.type], S = this.sim.structure, g = new THREE.Group(), mat = this.material(s.mat, p);
+    const s = PARTS[p.type], S = this.sim.structure, g = new THREE.Group(), mat = this.material(p.wood ?? s.mat, p);
     const sag = (p.deform ?? 0) * 0.04;
     switch (s.kind) {
       case 'found': g.add(this.box(s.dims[0], s.dims[1], s.dims[2], mat, p.cx * CELL + CELL / 2, p.y + s.dims[1] / 2, p.cz * CELL + CELL / 2)); break;
@@ -72,7 +72,8 @@ export class BuildingRenderer {
           const door = new THREE.Group(), leaf = this.box(1.0, 2.1, 0.05, this.material('wood_oak', p), 0.5, 1.05, 0);
           door.add(leaf); door.position.set(along ? x - 0.5 : x, p.y, along ? z : z - 0.5); door.rotation.y = (along ? 0 : -Math.PI / 2) + (p.open ? -Math.PI / 2 * 0.95 : 0);
           g.add(door);
-        } else g.add(W(CELL, STORY, 0, STORY / 2));
+        } else if (s.h) { g.add(W(0.1, s.h, -CELL / 2 + 0.05, s.h / 2), W(0.1, s.h, CELL / 2 - 0.05, s.h / 2), W(CELL, 0.08, 0, s.h * 0.35), W(CELL, 0.08, 0, s.h * 0.85)); } // 柵
+        else g.add(W(CELL, STORY, 0, STORY / 2));
         break;
       }
     }

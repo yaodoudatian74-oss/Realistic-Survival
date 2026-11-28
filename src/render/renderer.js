@@ -184,7 +184,7 @@ export class WorldRenderer {
       const cr = s.plants.crownRadius(p);
       const leafAmt = sp.deciduous ? p.leaf : 1;
       if (leafAmt < 0.05) continue;
-      if (sp.id === 'pine') {
+      if (sp.conifer) {
         S.set(cr, p.h * 0.8, cr); P.set(p.x, y + p.h * 0.2, p.z); M.compose(P, Q, S); this.conifer.setMatrixAt(counts.c, M);
         C.setRGB(0.12, 0.28, 0.14); this.conifer.setColorAt(counts.c++, C);
       } else {

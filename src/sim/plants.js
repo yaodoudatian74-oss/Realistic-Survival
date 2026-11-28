@@ -2,17 +2,19 @@
 import { SIZE, CELL, idx, BIOME, SOIL } from './world.js';
 import { clamp, mulberry32 } from '../core/rng.js';
 import { MATERIALS } from './materials.js';
+import { WOODS } from './catalog.js';
 
 // 樹種・植物種。optT: 最適気温, maxH: 最大樹高(m), rate: 年間成長係数, soil: 土壌相性
 export const SPECIES = [
   { id: 'oak',    name: 'ナラ',     kind: 'tree', deciduous: true,  maxH: 24, maxD: 1.0, rate: 0.45, optT: 16, minT: 4,  water: 0.45, shadeTol: 0.5, wood: 'wood_oak',  flowerSeason: 0, fruitSeason: 2, soil: { [SOIL.HUMUS]: 1, [SOIL.LOAM]: 0.9, [SOIL.CLAY]: 0.7, [SOIL.SAND]: 0.3, [SOIL.GRAVEL]: 0.4 }, biomes: [BIOME.FOREST, BIOME.PLAINS] },
-  { id: 'pine',   name: 'マツ',     kind: 'tree', deciduous: false, maxH: 30, maxD: 0.8, rate: 0.6,  optT: 10, minT: -5, water: 0.3,  shadeTol: 0.3, wood: 'wood_pine', flowerSeason: 0, fruitSeason: 2, soil: { [SOIL.HUMUS]: 0.9, [SOIL.LOAM]: 0.8, [SOIL.CLAY]: 0.5, [SOIL.SAND]: 0.7, [SOIL.GRAVEL]: 0.8 }, biomes: [BIOME.FOREST, BIOME.ICE] },
-  { id: 'birch',  name: 'シラカバ', kind: 'tree', deciduous: true,  maxH: 18, maxD: 0.5, rate: 0.8,  optT: 8,  minT: -8, water: 0.5,  shadeTol: 0.2, wood: 'wood_pine', flowerSeason: 0, fruitSeason: 1, soil: { [SOIL.HUMUS]: 1, [SOIL.LOAM]: 0.9, [SOIL.CLAY]: 0.6, [SOIL.SAND]: 0.5, [SOIL.GRAVEL]: 0.7 }, biomes: [BIOME.FOREST, BIOME.ICE, BIOME.PLAINS] },
-  { id: 'palm',   name: 'ナツメヤシ', kind: 'tree', deciduous: false, maxH: 18, maxD: 0.45, rate: 0.5, optT: 30, minT: 12, water: 0.15, shadeTol: 0.4, wood: 'wood_pine', flowerSeason: 0, fruitSeason: 1, soil: { [SOIL.SAND]: 1, [SOIL.LOAM]: 0.8, [SOIL.CLAY]: 0.5, [SOIL.HUMUS]: 0.6, [SOIL.GRAVEL]: 0.4 }, biomes: [BIOME.DESERT] },
+  { id: 'pine',   name: 'マツ',     kind: 'tree', conifer: true, deciduous: false, maxH: 30, maxD: 0.8, rate: 0.6,  optT: 10, minT: -5, water: 0.3,  shadeTol: 0.3, wood: 'wood_pine', flowerSeason: 0, fruitSeason: 2, soil: { [SOIL.HUMUS]: 0.9, [SOIL.LOAM]: 0.8, [SOIL.CLAY]: 0.5, [SOIL.SAND]: 0.7, [SOIL.GRAVEL]: 0.8 }, biomes: [BIOME.FOREST, BIOME.ICE] },
+  { id: 'birch',  name: 'シラカバ', kind: 'tree', deciduous: true,  maxH: 18, maxD: 0.5, rate: 0.8,  optT: 8,  minT: -8, water: 0.5,  shadeTol: 0.2, wood: 'wood_birch', flowerSeason: 0, fruitSeason: 1, soil: { [SOIL.HUMUS]: 1, [SOIL.LOAM]: 0.9, [SOIL.CLAY]: 0.6, [SOIL.SAND]: 0.5, [SOIL.GRAVEL]: 0.7 }, biomes: [BIOME.FOREST, BIOME.ICE, BIOME.PLAINS] },
+  { id: 'palm',   name: 'ナツメヤシ', kind: 'tree', deciduous: false, maxH: 18, maxD: 0.45, rate: 0.5, optT: 30, minT: 12, water: 0.15, shadeTol: 0.4, wood: 'wood_palm', flowerSeason: 0, fruitSeason: 1, soil: { [SOIL.SAND]: 1, [SOIL.LOAM]: 0.8, [SOIL.CLAY]: 0.5, [SOIL.HUMUS]: 0.6, [SOIL.GRAVEL]: 0.4 }, biomes: [BIOME.DESERT] },
   { id: 'cactus', name: 'サボテン', kind: 'shrub', deciduous: false, maxH: 4, maxD: 0.4, rate: 0.12, optT: 32, minT: 5, water: 0.03, shadeTol: 0.1, wood: null, flowerSeason: 1, fruitSeason: 1, soil: { [SOIL.SAND]: 1, [SOIL.GRAVEL]: 0.8, [SOIL.LOAM]: 0.4 }, biomes: [BIOME.DESERT] },
   { id: 'grass',  name: '野草',     kind: 'herb', deciduous: true,  maxH: 0.6, maxD: 0.01, rate: 4, optT: 18, minT: 3, water: 0.35, shadeTol: 0.4, wood: null, flowerSeason: 1, fruitSeason: 1, soil: { [SOIL.LOAM]: 1, [SOIL.HUMUS]: 1, [SOIL.CLAY]: 0.7, [SOIL.SAND]: 0.4, [SOIL.GRAVEL]: 0.4 }, biomes: [BIOME.PLAINS, BIOME.FOREST] },
   { id: 'flower', name: '野花',     kind: 'herb', deciduous: true,  maxH: 0.4, maxD: 0.01, rate: 3, optT: 17, minT: 4, water: 0.4, shadeTol: 0.3, wood: null, flowerSeason: 0, fruitSeason: 1, soil: { [SOIL.LOAM]: 1, [SOIL.HUMUS]: 0.9, [SOIL.CLAY]: 0.6 }, biomes: [BIOME.PLAINS] },
 ];
+for (const [id, name, , , , , biomes, maxH, deciduous, optT, minT] of WOODS) SPECIES.push({ id, name, kind: 'tree', conifer: !deciduous && ['cedar', 'spruce', 'juniper'].includes(id) || id === 'larch', deciduous, maxH, maxD: maxH / 32, rate: 0.5, optT, minT, water: id === 'willow' ? 0.7 : id === 'acacia' ? 0.12 : 0.4, shadeTol: 0.4, wood: `wood_${id}`, flowerSeason: 0, fruitSeason: 2, soil: { [SOIL.HUMUS]: 1, [SOIL.LOAM]: 0.9, [SOIL.CLAY]: 0.7, [SOIL.SAND]: id === 'acacia' ? 1 : 0.4, [SOIL.GRAVEL]: 0.6 }, biomes: [...biomes].map((c) => ({ F: BIOME.FOREST, D: BIOME.DESERT, I: BIOME.ICE, P: BIOME.PLAINS }[c])) });
 export const SPECIES_INDEX = Object.fromEntries(SPECIES.map((s, i) => [s.id, i]));
 export const STAGES = ['種', '発芽', '若木', '成木'];
 const MAX_PLANTS = 7000;

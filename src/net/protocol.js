@@ -18,7 +18,11 @@ export class Host {
   constructor(sim, { approve = async () => true, actions } = {}) {
     this.sim = sim; this.approve = approve; this.actions = actions; this.peers = new Map(); this.players = new Map(); this.tracker = new DeltaTracker(sim); this.perms = new Map(); this.log = [];
     sim.dirtyCells = sim.dirtyCells ?? new Set();
+    // セーブから参加者の枠を復元（同じ端末が再接続すると所持品・位置が戻る）
+    for (const p of sim.netPlayers ?? []) { const body = Object.assign(new Body(), p.body); this.players.set(p.id, { token: p.token, name: p.name, player: p.player, inventory: p.inventory, body, wardrobe: Wardrobe.fromJSON(p.wardrobe), seen: new Set(), connected: false, leftAt: Date.now() }); this.perms.set(p.id, p.perm ?? 'build'); }
   }
+  // セーブ前に参加者の状態を世界データへ書き込む
+  persist() { this.sim.netPlayers = [...this.players.entries()].map(([id, p]) => ({ id, token: p.token, name: p.name, player: p.player, inventory: p.inventory, body: { ...p.body }, wardrobe: p.wardrobe.toJSON(), perm: this.perms.get(id) })); }
   playerCount() { return 1 + [...this.players.values()].filter((p) => p.connected).length; }
   attach(channel) {
     const peer = { channel, id: null, lastSeq: -1 };

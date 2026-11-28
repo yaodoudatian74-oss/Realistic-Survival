@@ -2,6 +2,7 @@
 // 釣った魚は逃がすか水槽で飼う（傷つけない）
 import { SIZE, CELL, idx, BIOME } from './world.js';
 import { clamp, mulberry32 } from '../core/rng.js';
+import { FISH_EXT } from './catalog.js';
 
 // habitat: river(流れ) / lake(止水) / both, depth[m], temp[℃], time: d/n/c/any, w: 平均重量kg, school: 群れの大きさ, biomes
 const RAW = [
@@ -22,6 +23,7 @@ const RAW = [
   ['minnow', 'モツゴ', 'lake', [0.1, 1], [10, 28], 'd', 0.01, 30, 'PF'], ['sculpin', 'カジカ', 'river', [0.1, 0.8], [4, 18], 'n', 0.05, 3, 'FI'],
 ];
 export const FISH = RAW.map(([id, name, habitat, depth, temp, time, w, school, b]) => ({ id, name, habitat, depth, temp, time, w, school, biomes: [...b].map((c) => ({ F: BIOME.FOREST, D: BIOME.DESERT, I: BIOME.ICE, P: BIOME.PLAINS }[c])) }));
+for (const [id, name, habitat, depth, temp, time, w, school, b] of FISH_EXT) FISH.push({ id, name, habitat, depth, temp, time, w, school, biomes: [...b].map((c) => ({ F: BIOME.FOREST, D: BIOME.DESERT, I: BIOME.ICE, P: BIOME.PLAINS }[c])) });
 export const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
 export const RODS = { bamboo: { stiff: 0.6, lineKg: 3, maxCast: 15 }, carbon: { stiff: 1, lineKg: 8, maxCast: 35 } };
 

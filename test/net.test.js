@@ -76,3 +76,13 @@ test('第95章: 遅延補正（他プレイヤーは補間表示）と接続コ�
   const code = await encodeSDP(sdp); assert.ok(code.startsWith('WSG1:') && code.length < sdp.sdp.length);
   assert.deepEqual(await decodeSDP(code), sdp);
 });
+
+import { serialize, deserialize } from '../src/save/save.js';
+test('第96章: マルチプレイ保存：ホストのセーブに参加者の所持品が残り、再起動後の再接続で戻る', async () => {
+  const host = mkHost(); const a = await join(host, 'S', 'token-S');
+  host.players.get(a.guest.id).inventory.screw = { count: 77 };
+  host.persist(); const saved = serialize(host.sim);
+  const host2 = new Host(deserialize(saved), { approve: async () => true, actions: NET_ACTIONS });
+  const again = await join(host2, 'S', 'token-S');
+  assert.equal(again.guest.sim.inventory.screw.count, 77);
+});

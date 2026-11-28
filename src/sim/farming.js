@@ -1,6 +1,7 @@
 // 第62章：超本格農業 / 第63章：果樹園（作物の病気は実装しない）
 import { SIZE, CELL, idx } from './world.js';
 import { clamp } from '../core/rng.js';
+import { CROPS_EXT, FRUITS_EXT } from './catalog.js';
 
 // base: 生育基準温度℃、gdd: 成熟までの積算温度、opt: 最適気温、ph: 適正pH、n: 窒素要求、y: 区画(4m²)あたり収量kg、
 // fam: 科（輪作）、frost: 耐霜性、water: 必要水分、flooded: 湛水栽培、fiber: 繊維作物、seasons: 播種適期
@@ -30,6 +31,7 @@ export const CROPS = [
   { id: 'cotton', name: 'ワタ', fam: 'mallow', base: 15, gdd: 1800, opt: 28, ph: [5.8, 7.0], n: 0.6, y: 1, frost: false, water: 0.4, fiber: true, seasons: [0, 1] },
   { id: 'flax', name: 'アマ', fam: 'flax', base: 3, gdd: 1000, opt: 17, ph: [6.0, 7.0], n: 0.3, y: 1.5, frost: true, water: 0.4, fiber: true, seasons: [0] },
 ];
+for (const [id, name, fam, base, gdd, opt, ph0, ph1, n, y, frost, water, seasons, kcal, unit, type] of CROPS_EXT) CROPS.push({ id, name, fam, base, gdd, opt, ph: [ph0, ph1], n, y, frost, water, seasons, kcal, unit, type, fiber: type === 'fiber', flooded: id === 'lotus_root' });
 export const CROP_INDEX = Object.fromEntries(CROPS.map((c, i) => [c.id, i]));
 export const CROP_STAGES = ['発芽前', '発芽', '栄養成長', '開花', '結実', '成熟', '過熟'];
 // 果樹：juv=実がなるまでの年数, self=自家結実性, bloom=開花季節, ripe=収穫季節, y=1本あたり最大kg
@@ -50,6 +52,7 @@ export const FRUIT_TREES = [
   { id: 'chestnut', name: 'クリ', juv: 3, self: false, bloom: 1, ripe: 2, y: 20, base: 6, frostHardy: true },
   { id: 'walnut', name: 'クルミ', juv: 4, self: true, bloom: 0, ripe: 2, y: 25, base: 6, frostHardy: true },
 ];
+for (const [id, name, juv, self, bloom, ripe, y, base, frostHardy, kcal] of FRUITS_EXT) FRUIT_TREES.push({ id, name, juv, self, bloom, ripe, y, base, frostHardy, kcal });
 export const FRUIT_INDEX = Object.fromEntries(FRUIT_TREES.map((c, i) => [c.id, i]));
 const FERT = { compost: { n: 0.15, p: 0.1, k: 0.15, om: 0.2 }, manure: { n: 0.25, p: 0.15, k: 0.2, om: 0.15 }, wood_ash: { n: 0, p: 0.1, k: 0.35, om: 0, ph: 0.4 }, lime: { n: 0, p: 0, k: 0, om: 0, ph: 0.8 }, fertilizer: { n: 0.4, p: 0.3, k: 0.3, om: 0 } };
 

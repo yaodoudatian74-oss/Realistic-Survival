@@ -8,6 +8,8 @@ export const VEHICLE_TYPES = {
   pickup: { name: '軽トラック', mass: 850, L: 3.4, W: 1.48, wheelbase: 1.9, cgH: 0.6, Tmax: 90, rpmMax: 6000, gears: [3.6, 2.1, 1.4, 1.0, 0.8], final: 4.8, r: 0.28, fuelL: 34, lph: 6, cargoKg: 350, drive: 'rwd', tire: 'all' },
   van: { name: 'キャンピングバン', mass: 1900, L: 4.8, W: 1.8, wheelbase: 2.9, cgH: 0.8, Tmax: 300, rpmMax: 4500, gears: [4.0, 2.3, 1.5, 1.0, 0.8], final: 3.9, r: 0.33, fuelL: 65, lph: 9, cargoKg: 600, drive: 'rwd', tire: 'road', bed: true },
   tractor: { name: 'トラクター', mass: 2200, L: 3.5, W: 1.8, wheelbase: 2.0, cgH: 1.0, Tmax: 220, rpmMax: 2600, gears: [12, 7, 4.5, 2.8], final: 6, r: 0.6, fuelL: 60, lph: 5, cargoKg: 1500, drive: 'awd', tire: 'mud' },
+  bicycle: { name: '自転車', mass: 13, L: 1.8, W: 0.6, wheelbase: 1.05, cgH: 1.0, Tmax: 35, rpmMax: 120, gears: [2.8, 2.2, 1.6, 1.2, 0.9], final: 1, r: 0.34, fuelL: 0, lph: 0, cargoKg: 20, drive: 'rwd', tire: 'road', human: true },
+  hand_cart: { name: '手押し車', mass: 25, L: 1.5, W: 0.7, wheelbase: 0.8, cgH: 0.5, Tmax: 25, rpmMax: 60, gears: [3], final: 1, r: 0.3, fuelL: 0, lph: 0, cargoKg: 200, drive: 'rwd', tire: 'all', human: true },
   snowmobile: { name: 'スノーモービル', mass: 260, L: 3.0, W: 1.2, wheelbase: 1.6, cgH: 0.5, Tmax: 70, rpmMax: 8000, gears: [3.0], final: 4.5, r: 0.25, fuelL: 40, lph: 7, cargoKg: 120, drive: 'track', tire: 'snow' },
 };
 // タイヤと路面の摩擦係数
@@ -16,6 +18,8 @@ const ROLL = { soil: 0.04, mud: 0.15, sand: 0.18, gravel: 0.03, stone: 0.015, sn
 export const BOAT_TYPES = {
   rowboat: { name: '手漕ぎボート', mass: 120, L: 3.6, B: 1.4, freeboard: 0.4, cargoKg: 250, drag: 60, prop: 'oars' },
   sailboat: { name: '小型帆船', mass: 350, L: 5, B: 1.9, freeboard: 0.5, cargoKg: 400, drag: 90, prop: 'sail', sailArea: 9 },
+  canoe: { name: 'カヌー', mass: 30, L: 4.8, B: 0.85, freeboard: 0.3, cargoKg: 180, drag: 25, prop: 'oars' },
+  raft: { name: 'いかだ', mass: 300, L: 4, B: 2.5, freeboard: 0.35, cargoKg: 600, drag: 140, prop: 'oars' },
   motorboat: { name: '船外機付きボート', mass: 280, L: 4.3, B: 1.7, freeboard: 0.5, cargoKg: 400, drag: 80, prop: 'motor', thrust: 900, lph: 3, fuelL: 20 },
 };
 
@@ -45,7 +49,8 @@ export class VehicleSystem {
     const wheelRpm = Math.abs(v.v) / T.r * 60 / (2 * Math.PI);
     v.rpm = Math.max(v.engineOn ? 800 : 0, wheelRpm * T.gears[v.gear - 1] * T.final);
     if (input.auto !== false) { if (v.rpm > T.rpmMax * 0.8 && v.gear < T.gears.length) v.gear++; else if (v.rpm < T.rpmMax * 0.3 && v.gear > 1) v.gear--; }
-    const on = v.engineOn && v.fuel > 0;
+    const on = v.engineOn && (T.human || v.fuel > 0); // 自転車・手押し車は人力（スタミナを使う）
+    if (T.human && v.throttle > 0 && this.driving === v) this.sim.body.stamina = Math.max(0, this.sim.body.stamina - v.throttle * dt * 1.5);
     const Te = on ? T.Tmax * (1 - v.parts.engine * 0.3) * clamp(1 - ((v.rpm - T.rpmMax * 0.55) / (T.rpmMax * 0.6)) ** 2, 0.25, 1) * v.throttle : 0;
     let Fdrive = Te * T.gears[v.gear - 1] * T.final * 0.85 / T.r * (input.reverse ? -1 : 1);
     // 駆動輪の荷重（加速で後ろへ移動）と摩擦上限：超えると空転

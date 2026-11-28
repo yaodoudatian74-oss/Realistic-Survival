@@ -4,7 +4,7 @@ import { clamp } from '../core/rng.js';
 
 const RHO = 1000, G = 9.81;
 export const FIXTURES = {
-  well: { role: 'source', name: '井戸' }, river_intake: { role: 'source', name: '取水口' }, water_tank: { role: 'tank', liters: 1000 }, rain_barrel: { role: 'tank', liters: 200 },
+  well: { role: 'source', name: '井戸' }, river_intake: { role: 'source', name: '取水口' }, water_tank: { role: 'tank', liters: 1000 }, water_tank_large: { role: 'tank', liters: 3000 }, pump_large: { role: 'pump', w: 1500, eff: 0.55 }, rain_barrel: { role: 'tank', liters: 200 },
   hand_pump: { role: 'pump', manual: true }, water_pump: { role: 'pump', w: 750, eff: 0.5 },
   sink: { role: 'tap', flowLpm: 8 }, shower: { role: 'tap', flowLpm: 10, hot: true }, bathtub: { role: 'tap', flowLpm: 15, hot: true, liters: 200 }, sprinkler: { role: 'tap', flowLpm: 6, radius: 6 },
   trough: { role: 'tap', flowLpm: 10 }, washing_machine: { role: 'tap', flowLpm: 8 }, water_filter: { role: 'filter' }, water_heater: { role: 'heater', liters: 100, w: 2000 }, drain: { role: 'drain' },
@@ -14,7 +14,7 @@ export class PlumbingSystem {
   fixtures() { return this.sim.entities.list.filter((e) => e.f?.water || (e.f && FIXTURES[e.f.kind] && ['barrel', 'trough', 'washing_machine'].includes(e.f.kind))); }
   role(e) { return FIXTURES[e.f.water ?? (e.f.kind === 'barrel' ? 'rain_barrel' : e.f.kind)]?.role; }
   type(e) { return e.f.water ?? (e.f.kind === 'barrel' ? 'rain_barrel' : e.f.kind); }
-  connect(a, b) { const len = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1.1; if (len > 50) return { ok: false, reason: '50m以上は配管できません' }; this.pipes.push({ a: a.id, b: b.id, len, valve: true }); return { ok: true, len }; }
+  connect(a, b) { const len = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) * 1.1; if (len > 50) return { ok: false, reason: '50m以上は配管できません' }; this.pipes.push({ a: a.id, b: b.id, len, valve: true, dia: this.nextDia ?? 20 }); return { ok: true, len }; }
   components() {
     const ds = this.fixtures(), parent = new Map(ds.map((d) => [d.id, d.id]));
     const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
@@ -28,9 +28,9 @@ export class PlumbingSystem {
   pressureAt(e, comp) {
     let head = 0;
     for (const t of comp) if (this.role(t) === 'tank' && t.f.liters > 1) head = Math.max(head, t.y + (FIXTURES[this.type(t)].liters > 500 ? 1.5 : 0.5) * t.f.liters / FIXTURES[this.type(t)].liters - e.y);
-    const pump = comp.find((p) => this.type(p) === 'water_pump' && p.f.powered);
-    if (pump) head = Math.max(head, 25); // 電動ポンプ：約2.5bar
-    const lenLoss = this.pipes.filter((p) => p.a === e.id || p.b === e.id).reduce((s, p) => s + p.len, 0) * 0.02;
+    const pump = comp.find((p) => ['water_pump', 'pump_large'].includes(this.type(p)) && p.f.powered);
+    if (pump) head = Math.max(head, this.type(pump) === 'pump_large' ? 40 : 25); // 電動ポンプ：約2.5bar
+    const lenLoss = this.pipes.filter((p) => p.a === e.id || p.b === e.id).reduce((s, p) => s + p.len * Math.pow(20 / (p.dia ?? 20), 4.87), 0) * 0.02; // ヘーゼン・ウィリアムズ式：損失は管径の4.87乗に反比例
     return Math.max(0, head - lenLoss) * RHO * G;
   }
   step(dt) {
@@ -39,7 +39,7 @@ export class PlumbingSystem {
     for (const comp of this.components()) {
       const tanks = comp.filter((e) => this.role(e) === 'tank');
       const sources = comp.filter((e) => this.role(e) === 'source');
-      const pump = comp.find((e) => this.type(e) === 'water_pump');
+      const pump = comp.find((e) => ['water_pump', 'pump_large'].includes(this.type(e)));
       const filter = comp.some((e) => this.type(e) === 'water_filter');
       // ポンプ：電力で揚水 Q = P·η / (ρ g H)
       if (pump) {
@@ -47,7 +47,7 @@ export class PlumbingSystem {
         const src = sources[0];
         if (src && pump.f.powered) {
           const H = (this.type(src) === 'well' ? this.wellDepth(src) : 0.5) + Math.max(0, ...tanks.map((t) => t.y - src.y), 0) + 2;
-          let q = FIXTURES.water_pump.w * FIXTURES.water_pump.eff / (RHO * G * H) * 1000 * 60 * min; // L
+          const PF = FIXTURES[this.type(pump)]; let q = PF.w * PF.eff / (RHO * G * H) * 1000 * 60 * min; // L
           if (this.type(src) === 'river_intake') { const i = idx(clamp(Math.floor(src.x / CELL), 0, SIZE - 1), clamp(Math.floor(src.z / CELL), 0, SIZE - 1)); const avail = sim.water.depth[i] * CELL * CELL * 1000 * 0.5; q = Math.min(q, avail); sim.water.depth[i] -= q / 1000 / (CELL * CELL); src.f.turbidity = sim.water.turbidity[i]; }
           for (const t of tanks) { const space = FIXTURES[this.type(t)].liters - t.f.liters; const add = Math.min(space, q / Math.max(1, tanks.length)); t.f.liters += add; t.f.turbidity = filter ? 0 : (src.f.turbidity ?? 0); t.f.waterT = t.f.waterT ?? 12; }
           pump.f.lph = q / Math.max(min, 1e-6) * 60;

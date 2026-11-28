@@ -42,6 +42,7 @@ export function serialize(sim, meta = {}) {
     soil: { moisture: quant(sim.soil.moisture, 60000), temp: quant(sim.soil.temp.map((t) => t + 60), 400), compaction: quant(sim.soil.compaction, 60000), footprint: quant(sim.soil.footprint, 60000), nutrient: quant(sim.soil.nutrient, 60000) },
     weather: { pressure: sim.weather.pressure, humidity: sim.weather.humidity, cloudCover: sim.weather.cloudCover, windDir: sim.weather.windDir, windSpeed: sim.weather.windSpeed, precip: sim.weather.precip, sinceRain: sim.weather.sinceRain, events: sim.weather.events, snowSWE: quant(sim.weather.snowSWE, 10000), snowDensity: quant(sim.weather.snowDensity, 100) },
     entities: sim.entities.toJSON(), structure: sim.structure.toJSON(), indoor: sim.indoor.toJSON(),
+    netPlayers: sim.netPlayers ?? null, // 第96章：マルチプレイ保存（参加者の位置・所持品・身体）
     wardrobe: sim.wardrobe.toJSON(), power: sim.power.toJSON(), plumbing: sim.plumbing.toJSON(), factory: sim.factory.toJSON(), vehicles: sim.vehicles.toJSON(), underground: sim.underground.toJSON(), farm: sim.farm.toJSON(), animals: sim.animals.toJSON(), fishing: sim.fishing.toJSON(),
     plants: { list: sim.plants.plants.filter((p) => !p.dead).map((p) => [p.id, p.sp, +p.x.toFixed(2), +p.z.toFixed(2), +p.age.toFixed(2), p.stage, +p.h.toFixed(3), +p.d.toFixed(4), +p.root.toFixed(3), +p.leaf.toFixed(3), +p.vigor.toFixed(3), +p.flower.toFixed(2), +p.fruit.toFixed(2), +p.dormancy.toFixed(1)]), logs: sim.plants.logs, stumps: sim.plants.stumps, nextId: sim.plants.nextId, felled: sim.plants.felledCount },
   };
@@ -80,6 +81,7 @@ export function deserialize(text, { applyOfflineTime = false } = {}) {
   if (d.indoor) sim.indoor.load(d.indoor);
   if (d.farm) sim.farm.load(d.farm);
   if (d.wardrobe) sim.wardrobe = Wardrobe.fromJSON(d.wardrobe);
+  sim.netPlayers = d.netPlayers ?? null;
   if (d.power) sim.power.load(d.power);
   if (d.plumbing) sim.plumbing.load(d.plumbing);
   if (d.factory) sim.factory.load(d.factory);

@@ -9,29 +9,34 @@ export const FABRICS = {
   alpaca: { name: 'アルパカ', gsm: 240, mm: 2.0, cloPerMm: 0.48, breath: 0.75, waterproof: 0.3, absorb: 0.25, dry: 0.4, abrasion: 0.45, wetWarm: 0.75 },
   felt: { name: 'フェルト', gsm: 600, mm: 4, cloPerMm: 0.35, breath: 0.5, waterproof: 0.4, absorb: 0.3, dry: 0.25, abrasion: 0.7, wetWarm: 0.6 },
   canvas: { name: '帆布', gsm: 400, mm: 0.9, cloPerMm: 0.25, breath: 0.6, waterproof: 0.3, absorb: 0.2, dry: 0.4, abrasion: 0.95 },
+  hemp: { name: '麻（大麻）', gsm: 220, mm: 0.6, cloPerMm: 0.27, breath: 0.92, waterproof: 0.08, absorb: 0.2, dry: 0.75, abrasion: 0.9 },
+  straw: { name: 'わら', gsm: 900, mm: 6, cloPerMm: 0.05, breath: 0.95, waterproof: 0.35, absorb: 0.25, dry: 0.7, abrasion: 0.35 },
   waxed: { name: 'ワックス帆布', gsm: 450, mm: 1.0, cloPerMm: 0.25, breath: 0.25, waterproof: 0.95, absorb: 0.03, dry: 0.9, abrasion: 0.95 },
 };
 // 衣服の種類：部位・層・面積m²・覆う割合
 export const GARMENTS = {
   undershirt: { name: '肌着', slot: 'torso', layer: 0, area: 0.6, cover: 0.35, fabrics: ['cotton', 'linen', 'wool'] },
-  shirt: { name: 'シャツ', slot: 'torso', layer: 1, area: 0.9, cover: 0.45, fabrics: ['cotton', 'linen', 'wool'] },
+  shirt: { name: 'シャツ', slot: 'torso', layer: 1, area: 0.9, cover: 0.45, fabrics: ['cotton', 'linen', 'wool', 'hemp'] },
+  yukata: { name: '浴衣', slot: 'torso', layer: 1, area: 1.6, cover: 0.6, fabrics: ['cotton', 'linen'] },
   sweater: { name: 'セーター', slot: 'torso', layer: 2, area: 1.0, cover: 0.45, fabrics: ['wool', 'alpaca'] },
   vest: { name: 'ベスト', slot: 'torso', layer: 2, area: 0.5, cover: 0.25, fabrics: ['wool', 'felt', 'canvas'] },
   jacket: { name: '上着', slot: 'torso', layer: 3, area: 1.3, cover: 0.5, fabrics: ['canvas', 'wool', 'felt', 'waxed'] },
   coat: { name: 'コート', slot: 'torso', layer: 3, area: 1.8, cover: 0.65, fabrics: ['wool', 'felt', 'alpaca', 'waxed'] },
   raincoat: { name: 'レインコート', slot: 'torso', layer: 4, area: 1.8, cover: 0.7, fabrics: ['waxed'] },
   long_johns: { name: 'タイツ（下着）', slot: 'legs', layer: 0, area: 0.7, cover: 0.35, fabrics: ['cotton', 'wool'] },
-  pants: { name: 'ズボン', slot: 'legs', layer: 1, area: 1.0, cover: 0.4, fabrics: ['cotton', 'linen', 'canvas', 'wool'] },
+  pants: { name: 'ズボン', slot: 'legs', layer: 1, area: 1.0, cover: 0.4, fabrics: ['cotton', 'linen', 'canvas', 'wool', 'hemp'] },
   shorts: { name: '短パン', slot: 'legs', layer: 1, area: 0.4, cover: 0.15, fabrics: ['cotton', 'linen'] },
   overalls: { name: 'オーバーオール', slot: 'legs', layer: 2, area: 1.5, cover: 0.55, fabrics: ['canvas', 'waxed'] },
-  hat: { name: '帽子', slot: 'head', layer: 1, area: 0.15, cover: 0.06, fabrics: ['felt', 'linen', 'canvas'] },
+  hat: { name: '帽子', slot: 'head', layer: 1, area: 0.15, cover: 0.06, fabrics: ['felt', 'linen', 'canvas', 'straw', 'hemp'] },
+  rain_hat: { name: '雨帽子', slot: 'head', layer: 2, area: 0.2, cover: 0.07, fabrics: ['waxed'] },
+  sandals: { name: 'わらじ', slot: 'feet', layer: 1, area: 0.06, cover: 0.02, fabrics: ['straw'] },
   beanie: { name: 'ニット帽', slot: 'head', layer: 1, area: 0.12, cover: 0.07, fabrics: ['wool', 'alpaca'] },
   scarf: { name: 'マフラー', slot: 'neck', layer: 1, area: 0.3, cover: 0.04, fabrics: ['wool', 'alpaca', 'cotton'] },
   gloves: { name: '手袋', slot: 'hands', layer: 1, area: 0.08, cover: 0.05, fabrics: ['wool', 'felt', 'canvas'] },
   mittens: { name: 'ミトン', slot: 'hands', layer: 2, area: 0.09, cover: 0.05, fabrics: ['wool', 'alpaca', 'felt'] },
   socks: { name: '靴下', slot: 'feet', layer: 0, area: 0.08, cover: 0.04, fabrics: ['cotton', 'wool', 'alpaca'] },
   boots: { name: 'ブーツ（木底）', slot: 'feet', layer: 1, area: 0.15, cover: 0.06, fabrics: ['felt', 'waxed', 'canvas'] },
-  apron: { name: 'エプロン', slot: 'apron', layer: 4, area: 0.6, cover: 0.2, fabrics: ['canvas', 'linen'] },
+  apron: { name: 'エプロン', slot: 'apron', layer: 4, area: 0.6, cover: 0.2, fabrics: ['canvas', 'linen', 'hemp'] },
 };
 export function garmentProps(type, fabric) {
   const g = GARMENTS[type], f = FABRICS[fabric], layers = type === 'coat' || type === 'jacket' ? 2 : 1;

@@ -6,6 +6,7 @@ import { CookSession, ageFood } from './food.js';
 import { DEVICES } from './power.js';
 import { FIXTURES } from './plumbing.js';
 import { newMachine } from './machines.js';
+import { SPECIES_BY_ID } from './animals.js';
 import { clamp } from '../core/rng.js';
 import { CELL, SIZE, idx } from './world.js';
 
@@ -32,7 +33,7 @@ export function initFurniture(kind) {
   if (kind === 'campfire' || kind === 'kitchen_stove') Object.assign(f, { lit: false, fuelKg: 0, fuelType: 'firewood', temp: 15, damper: 0.5, cook: null });
   if (kind === 'smoker' || kind === 'quern' || kind === 'churn') f.busy = 0;
   // 第76章：電気機器
-  if (DEVICES[kind]) Object.assign(f, { power: kind, on: !['electric_lamp', 'heater', 'air_conditioner', 'electric_stove', 'generator', 'washing_machine'].includes(kind) });
+  if (DEVICES[kind]) Object.assign(f, { power: kind, on: !['electric_lamp', 'led_lamp', 'heater', 'air_conditioner', 'electric_stove', 'generator', 'washing_machine', 'fan', 'dehumidifier', 'electric_kettle', 'electric_oven'].includes(kind) });
   if (kind === 'battery') f.power = 'battery', f.wh = 2500;
   if (kind === 'fridge' || kind === 'freezer') Object.assign(f, { temp: 20, setT: kind === 'fridge' ? 3 : -18, compressor: false });
   if (kind === 'generator') f.fuel = 0;
@@ -40,6 +41,9 @@ export function initFurniture(kind) {
   if (FIXTURES[kind]) { f.water = kind; if (FIXTURES[kind].role === 'tank') f.liters = 0; if (FIXTURES[kind].role === 'tap') f.open = kind === 'sprinkler' ? 0 : 0; }
   if (kind === 'washing_machine') f.cycle = 0;
   if (kind === 'warehouse') f.items = {};
+  if (kind === 'coop') Object.assign(f, { eggs: {} });
+  if (kind === 'compost_bin') Object.assign(f, { inputKg: 0, progress: 0 });
+  if (kind === 'battery_lead') { f.power = 'battery_lead'; f.wh = 1200; }
   return f;
 }
 
@@ -113,11 +117,12 @@ export class FurnitureSystem {
   addFuel(e) {
     const inv = this.sim.inventory;
     if (e.f.power === 'generator' || e.f.machine) { if (!inv.biodiesel) return { ok: false, reason: 'バイオ燃料がありません' }; this.sim.removeItem('biodiesel', 1); e.f.fuel = (e.f.fuel ?? 0) + 1; return { ok: true, msg: `燃料を1L補給（${e.f.fuel.toFixed(1)}L）` }; }
-    const id = ['coal', 'firewood', 'branch'].find((k) => inv[k]?.count > 0);
-    if (!id) return { ok: false, reason: '燃料（石炭・薪・枝）がありません' };
+    const id = ['charcoal', 'coal'].find((k) => inv[k]?.count > 0) ?? Object.keys(inv).find((k) => ITEMS[k]?.tags?.includes('firewood') && inv[k].count > 0) ?? (inv.branch?.count > 0 ? 'branch' : null);
+    if (!id) return { ok: false, reason: '燃料（木炭・石炭・薪・枝）がありません' };
     const n = Math.min(inv[id].count, id === 'branch' ? 4 : 3);
     this.sim.removeItem(id, n);
-    e.f.fuelKg += ITEMS[id].mass * n; e.f.fuelType = id;
+    e.f.fuelKg += ITEMS[id].mass * n; e.f.fuelType = FUELS[id] ? id : 'firewood';
+    e.f.ashKg = (e.f.ashKg ?? 0) + ITEMS[id].mass * n * 0.01; // 燃えると約1%が灰に
     return { ok: true, msg: `${ITEMS[id].name}を${n}個くべた（燃料${e.f.fuelKg.toFixed(1)}kg）` };
   }
   setDamper(e) { const steps = [0.1, 0.4, 0.7, 1]; const k = (steps.findIndex((v) => v >= (e.f.damper ?? 0.4) - 1e-6) + 1) % steps.length; e.f.damper = steps[k]; return `空気調整 ${Math.round(e.f.damper * 100)}%（約${(stovePower(e.f) / 1000).toFixed(1)}kW）`; }
@@ -154,7 +159,8 @@ export class FurnitureSystem {
   refillFeeder(e) { const inv = this.sim.inventory; const id = ['feed', 'hay', 'crop_corn', 'crop_wheat'].find((k) => inv[k]?.count > 0); if (!id) return { ok: false, reason: '飼料（配合飼料・干し草・穀物）がありません' }; const n = Math.min(inv[id].count, 5); this.sim.removeItem(id, n); e.f.feedKg += ITEMS[id].mass * n; return { ok: true, msg: `${ITEMS[id].name}を${n}個補充（${e.f.feedKg.toFixed(1)}kg）` }; }
   fillTrough(e, liters) { e.f.liters = Math.min(200, e.f.liters + liters); }
   collectManure(e) { if (e.f.soil < 0.5) return { ok: false, reason: 'まだ汚れていません' }; e.f.soil = 0; this.sim.addItem('manure', 2); return { ok: true }; }
-  harvestHoney(e) { if (e.f.honeyKg < 0.5) return { ok: false, reason: 'はちみつがまだ貯まっていません' }; const n = Math.floor(e.f.honeyKg / 0.5); e.f.honeyKg -= n * 0.5; this.sim.addItem('honey', n); return { ok: true, n }; }
+  harvestHoney(e) { if (e.f.honeyKg < 0.5) return { ok: false, reason: 'はちみつがまだ貯まっていません' }; const n = Math.floor(e.f.honeyKg / 0.5); e.f.honeyKg -= n * 0.5; this.sim.addItem('honey', n); this.sim.addItem('beeswax', Math.max(1, Math.floor(n / 3))); return { ok: true, n }; }
+  collectAsh(e) { if (!(e.f.ashKg >= 0.5)) return { ok: false, reason: '灰がたまっていません' }; const n = Math.floor(e.f.ashKg); e.f.ashKg -= n; this.sim.addItem('wood_ash', n); return { ok: true, n }; }
   hang(e, itemId) { const inv = this.sim.inventory; if (!(inv[itemId]?.count > 0)) return { ok: false, reason: '干す物がありません' }; if (e.f.items.length >= 8) return { ok: false, reason: 'いっぱいです' }; this.sim.removeItem(itemId, 1); e.f.items.push({ id: itemId, dry: 0 }); return { ok: true }; }
   takeDried(e) {
     const done = e.f.items.filter((x) => x.dry >= 1); if (!done.length) return { ok: false, reason: 'まだ乾いていません' };
@@ -200,6 +206,12 @@ export class FurnitureSystem {
         case 'electric_stove': f.lit = f.on && f.powered; if (e._cook) { const c = e._cook, pw = c.power; c.power = f.lit ? c.power : 0; for (let t = 0; t < dt; t += 5) c.step(Math.min(5, dt - t), amb); c.power = pw; } break;
         case 'charger': if (f.powered) for (const k of ['drill']) { const st = sim.inventory[k]; if (st && Math.hypot(sim.player.x - e.x, sim.player.z - e.z) < 5) { st.charge = Math.min(1, (st.charge ?? 0) + dt / 3600); f.charging = st.charge < 1; } } break;
         case 'warehouse': sim.factory.absorb(e); break;
+        case 'coop': { // 鶏小屋：中で眠ったメスの家禽の卵をためる
+          for (const a of sim.animals.list) if (a.sex === 'f' && a.state === 'sleep' && SPECIES_BY_ID[a.sp].product === 'egg' && Math.hypot(a.x - e.x, a.z - e.z) < 3 && a.product >= 1) { const n = Math.floor(a.product); a.product -= n; f.eggs[`egg_${a.sp}`] = (f.eggs[`egg_${a.sp}`] ?? 0) + n; }
+          break;
+        }
+        case 'compost_bin': if (f.inputKg > 0 && amb > 5) { f.progress = Math.min(1, f.progress + dt / (86400 * 20) * Math.min(1.5, amb / 20)); } break;
+        case 'electric_kettle': case 'electric_oven': f.lit = f.on && f.powered; if (e._cook) { const c = e._cook, pw = c.power; c.power = f.lit ? c.power : 0; for (let t = 0; t < dt; t += 5) c.step(Math.min(5, dt - t), amb); c.power = pw; } break;
         case 'lamp': if (f.lit) { f.oilH -= hours; if (f.oilH <= 0) { f.oilH = 0; f.lit = false; } } break;
         case 'clock': if (f.springH > 0) { f.springH -= hours; f.shown = sim.time.t; } break; // 止まると針も止まる
         case 'barrel': {
@@ -225,6 +237,7 @@ export class FurnitureSystem {
           break;
         }
         case 'furnace': {
+          f.bellows = sim.entities.list.some((b) => b.f?.kind === 'bellows' && Math.hypot(b.x - e.x, b.z - e.z) < 2.5);
           stepFurnace(f, dt, amb);
           if (f.job) {
             const r = RECIPES[f.job.recipe];
@@ -241,7 +254,7 @@ export class FurnitureSystem {
     }
   }
   // 照明・暖房の一覧（描画用）
-  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (e.f.power === 'electric_lamp' && e.f.on && e.f.powered) || (['stove', 'furnace', 'campfire', 'kitchen_stove'].includes(e.f.kind) && e.f.lit)); }
+  lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (['electric_lamp', 'led_lamp'].includes(e.f.power) && e.f.on && e.f.powered) || (['stove', 'furnace', 'campfire', 'kitchen_stove'].includes(e.f.kind) && e.f.lit)); }
   // 料理：熱源の上の調理（第68章）
   startCooking(e, ware) { e._cook = new CookSession(ware); e._cook.power = 0.5; return e._cook; }
 }

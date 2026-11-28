@@ -8,7 +8,7 @@ import { stovePower } from './furniture.js';
 const AIR_RHO = 1.2, AIR_CP = 1005;
 // 吸音率（500Hz）
 const ABSORB = { wood_pine: 0.1, wood_oak: 0.1, stone: 0.02, brick: 0.03, glass: 0.03, fiber: 0.45, iron: 0.05, cloth: 0.5 };
-const FURN_SABINE = { sofa: 2.0, bed: 2.5, shelf: 0.3, chair: 0.1, table: 0.2, drawers: 0.2, cupboard: 0.2, curtain_open: 0.5, curtain_closed: 1.6 };
+const FURN_SABINE = { rug: 1.2, sofa: 2.0, bed: 2.5, shelf: 0.3, chair: 0.1, table: 0.2, drawers: 0.2, cupboard: 0.2, curtain_open: 0.5, curtain_closed: 1.6 };
 // 飽和水蒸気量 g/m3
 export const satVapor = (T) => 5.018 + 0.32321 * T + 8.1847e-3 * T * T + 3.1243e-4 * T * T * T;
 export function dewPoint(vapor) { let lo = -40, hi = 50; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (satVapor(m) > vapor) hi = m; else lo = m; } return (lo + hi) / 2; }
@@ -93,11 +93,12 @@ export class IndoorSystem {
     }
     for (const e of furn) absorb += FURN_SABINE[e.f.kind === 'curtain' ? (e.f.open ? 'curtain_open' : 'curtain_closed') : e.f.kind] ?? 0;
     // 換気回数（回/h）：隙間（内装なし）＋開いた窓・ドア
-    const ach = 0.3 + leaky * 0.25 + glassOpen * 4 + doorsOpen * 6;
+    const fans = furn.filter((e) => e.f.power === 'fan' && e.f.on && e.f.powered).length;
+    const ach = 0.3 + leaky * 0.25 + glassOpen * 4 + doorsOpen * 6 + fans * (glassOpen + doorsOpen > 0 ? 3 : 0.5); // 扇風機は窓を開けると換気が大きく増える
     const Hvent = AIR_RHO * AIR_CP * V * ach / 3600;
     // 熱の発生：ストーブ・ランプ・人・日射
     const stove = furn.filter((e) => ['stove', 'kitchen_stove', 'campfire', 'electric_stove', 'heater', 'air_conditioner'].includes(e.f.kind)).reduce((s, e) => s + stovePower({ ...e.f, kind: e.f.kind }), 0);
-    const lamps = furn.filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (e.f.power === 'electric_lamp' && e.f.on && e.f.powered));
+    const lamps = furn.filter((e) => (e.f.kind === 'lamp' && e.f.lit) || (['electric_lamp', 'led_lamp'].includes(e.f.power) && e.f.on && e.f.powered));
     const playerIn = this.roomAt(this.sim.player.x, this.sim.player.z, this.sim.player.y - 1.6) === r;
     const irr = Math.max(0, Math.sin(sun.altitude)) * 800 * (1 - w.cloudCover * 0.75);
     const solar = glassClean * irr * 0.5;
@@ -128,6 +129,7 @@ export class IndoorSystem {
       st.vapor += (vOut - st.vapor) * k;
       if (this.roomAt(this.sim.player.x, this.sim.player.z, this.sim.player.y - 1.6) === r) st.vapor += 40 * dt / 3600 / a.V;
       if (w.precip > 0.05 && a.leaky > 4) st.vapor += w.precip * 20 * dt / 3600 / a.V * a.leaky;
+      for (const d of this.furnitureIn(r)) if (d.f.power === 'dehumidifier' && d.f.on && d.f.powered) st.vapor = Math.max(satVapor(st.T) * 0.4, st.vapor - 400 * dt / 3600 / a.V); // 除湿機：約10L/日
       st.vapor = Math.min(st.vapor, satVapor(st.T));
       // 結露：窓ガラス内側の表面温度が露点を下回る
       const Ts = st.T - (st.T - a.Tout) * 5.8 / 8;

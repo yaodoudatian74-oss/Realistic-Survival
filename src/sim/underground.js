@@ -2,6 +2,7 @@
 // 地表の高さマップとは別に、地下の空洞を2次元グリッド（深さレベル）で管理する
 import { SIZE, CELL, idx, BIOME_CLIMATE, layerAt } from './world.js';
 import { ridged, valueNoise, clamp } from '../core/rng.js';
+import { ROCKS } from './catalog.js';
 
 export const CAVE_DEPTH = 9; // 地表からの洞窟床の深さ（m）
 export const ROCK = 0, CAVE = 1, TUNNEL = 2, BASEMENT = 3;
@@ -35,7 +36,7 @@ export class Underground {
     this.open[i] = TUNNEL; this.floorY[i] = floorY; this.version++;
     // 掘った深さの地層（第47・54章）
     const saved = w.height[i]; w.height[i] = floorY; const layer = layerAt(w, i); w.height[i] = saved;
-    const id = layer.ore ? [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt'][layer.ore] : ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'][layer.soil];
+    const id = layer.ore ? [null, 'iron_ore', 'copper_ore', 'coal', 'quartz', 'rock_salt', 'cassiterite', 'sphalerite', 'galena', 'graphite', 'apatite', 'saltpeter'][layer.ore] : layer.soil === 5 ? `rock_${ROCKS[w.rock[i]][0]}` : ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'][layer.soil];
     // 地下水位より深いと水がしみ出す
     if (w.baseHeight[i] - floorY > w.groundwater[i]) this.water[i] = Math.min(0.3, this.water[i] + 0.05);
     return { ok: true, id, cell: i, reachedCave: [i - 1, i + 1, i - SIZE, i + SIZE].some((j) => this.open[j] === CAVE) };

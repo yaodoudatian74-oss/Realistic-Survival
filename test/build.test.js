@@ -34,17 +34,19 @@ function hut(sim, cx, cz, { wall = 'wall_plank', roof = 'roof_plank', window = f
 
 test('第94章: アイテムは80種以上、必須情報を持ち、名前・物性の重複（水増し）がない', () => {
   const v = Object.values(ITEMS);
-  assert.ok(v.length >= 80, `${v.length}`);
+  assert.ok(v.length >= 1000, `アイテム数 ${v.length}`);
   const names = new Set(), sigs = new Set();
   for (const it of v) {
     for (const k of ['id', 'name', 'desc', 'material', 'size', 'mass', 'density', 'maxDurability', 'obtain', 'physics', 'model', 'textureHint', 'sync']) assert.ok(it[k] != null && it[k] !== '', `${it.id}.${k}`);
     assert.ok(it.mass > 0, it.id);
     assert.ok(!names.has(it.name), `名前重複 ${it.name}`); names.add(it.name);
-    const sig = `${it.cat}|${it.material}|${it.size}|${it.nutrient ?? ''}|${it.metal ?? ''}|${it.crop ?? ''}|${it.fruit ?? ''}|${it.fish ?? ''}|${it.fat ?? ''}|${it.micron ?? ''}|${it.dish ?? ''}|${it.garment ?? ''}|${it.fabric ?? ''}|${it.preserve ?? ''}|${it.grain ?? ''}|${it.ware ?? ''}|${it.flavor ?? ''}|${it.clo ?? ''}|${it.sensor ?? ''}|${it.mass}|${it.furniture ?? ''}|${it.species ?? ''}|${it.jobs ?? ''}|${it.calories ?? ''}`;
+    // 名前・説明などの文章以外の全プロパティ（物性・用途・由来）が他と完全に一致したら水増しとみなす
+    const TEXT = new Set(['id', 'name', 'desc', 'obtain', 'process', 'use', 'store', 'repair', 'anim', 'sound', 'textureHint', 'model', 'sync']);
+    const sig = JSON.stringify(Object.keys(it).filter((k) => !TEXT.has(k)).sort().map((k) => [k, it[k]]));
     assert.ok(!sigs.has(sig), `物性重複 ${it.id}`); sigs.add(sig);
   }
   for (const it of v.filter((x) => x.cat === 'tool')) assert.ok(it.toolOnly && it.jobs.length, `${it.id} は作業専用`);
-  for (const r of Object.values(RECIPES)) for (const id of [r.out[0], ...Object.keys(r.in)]) assert.ok(ITEMS[id], `recipe ${r.id} → ${id}`);
+  for (const r of Object.values(RECIPES)) for (const id of [r.out[0], ...Object.keys(r.in)]) assert.ok(id.startsWith('#') ? Object.values(ITEMS).some((x) => x.tags?.includes(id.slice(1))) : ITEMS[id], `recipe ${r.id} → ${id}`);
 });
 
 test('第56章: 木は浮き石は沈む・丸い物は斜面を転がる・重い物は持てない・積み重ね', () => {
