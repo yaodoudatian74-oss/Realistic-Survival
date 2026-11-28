@@ -15,6 +15,9 @@ import { StructureSystem } from './structure.js';
 import { IndoorSystem } from './indoor.js';
 import { FurnitureSystem } from './furniture.js';
 import { RECIPES, bestTool, wearTool, sawYield } from './crafting.js';
+import { FarmSystem } from './farming.js';
+import { AnimalSystem } from './animals.js';
+import { FishingSystem } from './fishing.js';
 
 const SOIL_ITEM = ['humus', 'loam', 'clay', 'sand', 'gravel', 'stone'];
 const ORE_ITEM = [null, 'iron_ore', 'copper_ore', 'coal', 'quartz'];
@@ -41,6 +44,9 @@ export class Simulation {
     this.structure = new StructureSystem(this);
     this.indoor = new IndoorSystem(this);
     this.furniture = new FurnitureSystem(this);
+    this.farm = new FarmSystem(this);
+    this.animals = new AnimalSystem(this);
+    this.fishing = new FishingSystem(this);
     this._indoorVersion = -1;
     this.changes = { dug: 0, filled: 0, felled: 0, planted: 0 };
     this.lastPlantRebuild = 0;
@@ -52,12 +58,15 @@ export class Simulation {
     for (const p of this.plants.plants) if ((p.x - this.player.x) ** 2 + (p.z - this.player.z) ** 2 < 9) p.dead = true;
     this.plants.prune(); this.plants.rebuildCanopy();
     this.giveStarterKit();
+    if (populate) this.animals.populate();
   }
+  plantKind(p) { return SPECIES[p.sp].kind; }
   // 初期装備：低いリアル度ほど充実（高レベルは石斧のみ＝自力で道具を作る）
   giveStarterKit() {
     const L = this.settings.realismLevel;
     this.addItem('stone_axe', 1);
     if (L <= 5) { this.addItem('hammer', 1); this.addItem('saw', 1); this.addItem('nail', 200); this.addItem('shovel', 1); }
+    if (L <= 5) { this.addItem('hoe', 1); this.addItem('rod_bamboo', 1); this.addItem('cseed_potato', 6); this.addItem('cseed_wheat', 20); }
     if (L <= 3) { this.addItem('measure', 1); this.addItem('brush', 1); this.addItem('screwdriver', 1); this.addItem('bucket', 1); }
   }
   // 開始地点：平原・平坦（周囲8セルの高低差が小さい）・水がない場所を中心から探す
@@ -104,6 +113,8 @@ export class Simulation {
     const dt = Math.min(realDt, 0.25) * this.settings.timeScale;
     this.time.advance(dt);
     this.entities.step(Math.min(realDt, 0.25)); // 物体の物理は実時間で計算
+    this._realDt = Math.min(realDt, 0.25);
+    this.fishing.step(this._realDt);
     this.simulate(dt, playerState, false);
   }
   simulate(dt, playerState = {}, statistical = false) {
@@ -132,6 +143,8 @@ export class Simulation {
     if (sev.length) { for (const e of sev) this.weather.logEvent(this.time, e); this.indoor.detect(); this._indoorVersion = this.structure.version; }
     this.indoor.step(dt);
     this.furniture.step(dt);
+    this.farm.step(dt);
+    this.animals.step(dt, statistical ? Math.min(dt, 2) : (this._realDt ?? 0.1));
     if (this.time.t - this.lastPlantRebuild > 3600 * 6) { this.plants.prune(); this.plants.rebuildCanopy(); this.lastPlantRebuild = this.time.t; this._pbc = null; }
     // 身体
     const i = pc;

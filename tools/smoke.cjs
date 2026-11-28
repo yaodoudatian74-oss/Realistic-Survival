@@ -72,6 +72,21 @@ async function serveFiles(ctx) {
       await page.evaluate(() => { const s = window.__wsg.sim, p = s.player; const X = Math.floor(p.x / 2) * 2 - 2, Z = Math.floor(p.z / 2) * 2; p.x = X - 4; p.z = Z + 7; p.y = s.heightAt(p.x, p.z) + 1.65; p.yaw = Math.atan2(6, 6); p.pitch = -0.12; s.time.t += 3600 * 13; });
       await page.waitForTimeout(2500);
       await page.screenshot({ path: `${out}/screenshot-pc-house.png` });
+      // フェーズ3：畑・果樹・家畜
+      const farm = await page.evaluate(() => {
+        const s = window.__wsg.sim, p = s.player, A = s.animals;
+        const bx = p.x + 6, bz = p.z;
+        for (let k = 0; k < 8; k++) { const pl = s.farm.till(bx + (k % 4) * 2, bz + Math.floor(k / 4) * 2).plot; s.farm.plant(pl, ['wheat', 'cabbage', 'tomato', 'corn'][k % 4]); pl.crop.stage = 4; pl.crop.gdd = 1000; pl.crop.biomass = 0.8; }
+        const t = s.farm.plantTree(bx + 10, bz + 2, 'apple'); Object.assign(t, { age: 6, fruits: 20, fruitSize: 0.8, sugar: 0.9 });
+        for (const [id, n] of [['cow', 2], ['sheep', 4], ['chicken', 5], ['dog', 1], ['horse', 1]]) for (let k = 0; k < n; k++) A.spawn(id, bx + 4 + Math.random() * 8, bz - 6 + Math.random() * 4, { herd: id + 'H' });
+        s.farm.version++;
+        p.yaw = Math.PI / 2 + 0.3; p.pitch = -0.2; p.y = s.heightAt(p.x, p.z) + 1.65;
+        s.time.t = Math.floor(s.time.t / 86400) * 86400 + 86400 + 10 * 3600;
+        return { animals: A.list.length, species: new Set(A.list.map((a) => a.sp)).size, plots: s.farm.plots.size };
+      });
+      console.log('farm:', JSON.stringify(farm));
+      await page.waitForTimeout(3000);
+      await page.screenshot({ path: `${out}/screenshot-pc-farm.png` });
       const fps = await page.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < 3000) requestAnimationFrame(f); else r(n / 3); }; requestAnimationFrame(f); }));
       console.log('fps(swiftshader):', fps.toFixed(1));
       await page.evaluate(() => { const s = window.__wsg.sim; s.time.t += 86400 * 84 + 3600 * 10; s.weather.cloudCover = 0.95; s.weather.precip = 0.9; s.weather.pressure = 985; s.refreshAirTemp(); });

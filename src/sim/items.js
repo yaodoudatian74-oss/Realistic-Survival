@@ -1,6 +1,8 @@
 // 第94章：アイテムの品質強化（固有ID・説明・材質・寸法・重量・耐久・入手/加工/使用/保存/修理方法・物理特性・アニメ・音・同期）
 // 色違い・名前違いの水増しは禁止。すべて用途・物性・入手経路が異なる実在の物として定義する。
 import { MATERIALS } from './materials.js';
+import { CROPS, FRUIT_TREES } from './farming.js';
+import { FISH } from './fishing.js';
 
 // d(id, name, category, material, size[m:x,y,z], shape, opts)
 const DEFS = [];
@@ -92,6 +94,47 @@ F('rain_barrel', '雨水タンク（蛇口付き）', 'wood_oak', [0.6, 1, 0.6],
 F('cupboard', '食器棚', 'wood_oak', [1, 1.8, 0.4], 40, { kind: 'cupboard', desc: 'ガラス戸付きの収納', use: '開閉して収納' });
 F('wood_stove', '薪ストーブ', 'iron', [0.6, 0.8, 0.6], 90, { kind: 'stove', desc: '最大約8kWの暖房。薪を消費', use: '火を入れる・薪をくべる', sound: 'metal' });
 F('washtub', '洗濯たらい', 'wood_pine', [0.7, 0.35, 0.7], 8, { kind: 'washtub', desc: '水を張って手洗い。電動洗濯機は電力網と同時にフェーズ5', use: '洗う' });
+
+// ---- 第62〜67章：農業・果樹・畜産・釣り ----
+// 作物（収穫物と種）：kcal/kgは実測値の近似。満腹度は100kcal≈5ポイント
+const KCAL = { wheat: 3400, rice: 3600, corn: 3650, potato: 770, sweet_potato: 860, tomato: 180, eggplant: 250, pepper: 200, cabbage: 250, lettuce: 150, spinach: 230, carrot: 410, radish: 180, onion: 400, garlic: 1490, soybean: 4460, pea: 810, pumpkin: 260, cucumber: 150, watermelon: 300, strawberry: 320, sunflower: 5840, cotton: 0, flax: 0 };
+const UNIT = { wheat: 0.5, rice: 0.5, corn: 0.3, potato: 0.15, sweet_potato: 0.25, tomato: 0.15, eggplant: 0.12, pepper: 0.04, cabbage: 1.2, lettuce: 0.4, spinach: 0.2, carrot: 0.12, radish: 0.9, onion: 0.2, garlic: 0.05, soybean: 0.5, pea: 0.3, pumpkin: 1.5, cucumber: 0.1, watermelon: 5, strawberry: 0.015, sunflower: 0.2, cotton: 0.1, flax: 0.3 };
+for (const c of CROPS) {
+  const u = UNIT[c.id], k = KCAL[c.id];
+  if (c.fiber) d(`crop_${c.id}`, c.id === 'cotton' ? '綿花' : '亜麻の茎', 'fiber_crop', 'fiber', [u * 2, 0.1, 0.1], 'box', { massOverride: u, stack: 50, crop: c.id, desc: `${c.name}から取れる繊維原料`, obtain: `${c.name}を栽培・収穫`, process: '紡いで糸・布に', use: '布・衣服の材料', store: '乾燥', anim: 'pick', sound: 'cloth' });
+  else d(`crop_${c.id}`, c.name, 'food', 'food', [Math.cbrt(u / 900), Math.cbrt(u / 900), Math.cbrt(u / 900)], 'sphere', { massOverride: u, stack: 50, crop: c.id, calories: Math.round(k * u / 20), water: c.id === 'watermelon' || c.id === 'cucumber' ? 8 : 1, taste: 4, perishDays: ['wheat', 'rice', 'corn', 'soybean', 'sunflower', 'garlic', 'onion', 'pumpkin', 'sweet_potato', 'potato'].includes(c.id) ? 180 : 10, desc: `${c.name}（${c.fam}科）。収穫時の品質と大きさは栽培条件で変わる`, obtain: `畑で栽培（播種適期：${c.seasons.map((x) => '春夏秋冬'[x]).join('・')}）`, use: '食べる・料理', store: '冷暗所・保冷箱', anim: 'eat', sound: 'crunch' });
+  d(`cseed_${c.id}`, `種:${c.name}`, 'crop_seed', 'food', [0.005, 0.005, 0.005], 'sphere', { massOverride: 0.002, stack: 200, crop: c.id, desc: `${c.name}の種。親の形質（収量・成長速度・耐寒性）を受け継ぐ`, obtain: '収穫時に採種', use: '耕した畑に播く', store: '乾燥・冷暗所', anim: 'plant', sound: 'soft' });
+}
+const FKCAL = { apple: 540, pear: 430, peach: 400, cherry: 600, plum: 460, citrus: 450, lemon: 290, grape: 690, fig: 740, persimmon: 700, olive: 1150, blueberry: 570, kiwi: 610, chestnut: 1640, walnut: 6540 };
+for (const t of FRUIT_TREES) {
+  d(`fruit_${t.id}`, t.name, 'food', 'food', [0.08, 0.08, 0.08], 'sphere', { massOverride: 0.2, stack: 50, fruit: t.id, calories: Math.round(FKCAL[t.id] * 0.2 / 20), water: 4, taste: 9, perishDays: ['chestnut', 'walnut'].includes(t.id) ? 120 : 14, desc: `${t.name}の果実。熟度・剪定・受粉で品質が変わる`, obtain: '果樹園で収穫', process: 'ジュース・ジャム・ドライフルーツ', use: '食べる', store: '冷暗所', anim: 'eat', sound: 'crunch' });
+  d(`sapling_${t.id}`, `苗木:${t.name}`, 'sapling', 'wood_pine', [0.1, 1.2, 0.1], 'cyl', { massOverride: 1.5, stack: 10, fruit: t.id, desc: `${t.name}の苗木。実がなるまで約${t.juv}年`, obtain: '果実の種から育苗', use: '植える', anim: 'plant', sound: 'soft' });
+}
+for (const [sp, n, kg, kcal, fat] of [['cow', '牛乳', 1.03, 610, 3.7], ['goat', 'ヤギ乳', 1.03, 690, 4.1], ['camel', 'ラクダ乳', 1.03, 500, 3.0]]) d(`milk_${sp}`, n, 'food', 'water', [0.1, 0.2, 0.1], 'cyl', { massOverride: kg, stack: 20, fat, calories: Math.round(kcal / 20), water: 20, taste: 8, perishDays: 3, desc: `1L。乳脂肪・たんぱく質が動物ごとに異なる`, obtain: '授乳期のメスから搾乳', process: 'バター・チーズ・ヨーグルト', use: '飲む・料理', store: '保冷箱', anim: 'drink', sound: 'liquid' });
+for (const [sp, n, kg] of [['chicken', '鶏卵', 0.06], ['duck', 'アヒルの卵', 0.08], ['goose', 'ガチョウの卵', 0.16], ['quail', 'ウズラの卵', 0.01]]) d(`egg_${sp}`, n, 'food', 'food', [Math.cbrt(kg / 1000) * 1.2, Math.cbrt(kg / 1000) * 1.5, Math.cbrt(kg / 1000) * 1.2], 'sphere', { massOverride: kg, stack: 30, calories: Math.round(kg * 1500 / 20), water: 1, taste: 5, perishDays: 21, desc: '生みたての卵（無精卵）', obtain: '巣・鶏小屋で集める', use: '料理', store: '冷暗所', anim: 'pick', sound: 'soft' });
+for (const [sp, n, micron] of [['sheep', '羊毛', 24], ['alpaca', 'アルパカの毛', 20]]) d(`wool_${sp}`, n, 'fiber_crop', 'fiber', [0.3, 0.2, 0.3], 'box', { massOverride: 1, stack: 20, micron, clo: sp === 'alpaca' ? 1.15 : 1, desc: `1kg。${sp === 'alpaca' ? '細く軽く保温性が高い' : '弾力があり保温性が高い'}`, obtain: '毛刈りばさみで毛刈り（動物は傷つかない）', process: '紡いで毛糸・毛織物', use: '衣服・断熱材', anim: 'pick', sound: 'cloth' });
+d('honey', 'はちみつ', 'food', 'food', [0.08, 0.12, 0.08], 'cyl', { massOverride: 0.5, stack: 20, calories: 76, water: 1, taste: 12, perishDays: 3650, desc: '腐らない天然の甘味', obtain: '巣箱から採蜜', use: '食べる・料理', anim: 'eat', sound: 'liquid' });
+for (const f of FISH) d(`fish_${f.id}`, `${f.name}（生きた魚）`, 'live_fish', 'water', [Math.cbrt(f.w / 11) * 0.5, Math.cbrt(f.w / 11) * 0.12, Math.cbrt(f.w / 11) * 0.08], 'box', { instance: true, stack: 1, massOverride: f.w, fish: f.id, desc: `${f.name}。適水温${f.temp[0]}〜${f.temp[1]}℃・水深${f.depth[0]}〜${f.depth[1]}m`, obtain: '釣り', use: '逃がす（キャッチ＆リリース）・水槽で飼う', store: '水を張ったバケツ・水槽', anim: 'hold_fish', sound: 'splash' });
+d('hay', '干し草', 'feed', 'fiber', [0.8, 0.4, 0.4], 'box', { fill: 0.2, stack: 20, desc: '乾燥させた草。家畜の冬の飼料', obtain: '植物繊維を乾燥', use: '給餌・寝わら', anim: 'carry', sound: 'grass' });
+d('feed', '配合飼料', 'feed', 'food', [0.3, 0.4, 0.2], 'box', { fill: 0.6, stack: 20, desc: '穀物を混ぜた家畜・家禽用の飼料', obtain: '小麦・トウモロコシ・大豆から製作', use: '給餌器に入れる', anim: 'pour', sound: 'grain' });
+d('compost', '堆肥', 'fertilizer', 'soil', [0.4, 0.3, 0.3], 'granular', { nutrient: 0.7, fill: 0.5, stack: 20, desc: '植物残さを発酵させた有機肥料（窒素・リン・カリ・有機物）', obtain: '腐葉土と植物繊維から製作', use: '畑にまく', anim: 'pour', sound: 'soil' });
+d('manure', '厩肥', 'fertilizer', 'soil', [0.4, 0.3, 0.3], 'granular', { nutrient: 0.8, fill: 0.45, stack: 20, desc: '家畜小屋の敷きわらと排せつ物を熟成させた肥料', obtain: '家畜小屋の寝床から回収', use: '畑にまく', anim: 'pour', sound: 'soil' });
+d('wood_ash', '木灰', 'fertilizer', 'soil', [0.2, 0.2, 0.2], 'granular', { nutrient: 0.3, fill: 0.3, massOverride: 1, stack: 20, desc: 'カリ分が多く土壌をアルカリ性にする', obtain: 'ストーブ・炉の燃えかす', use: '畑にまく（酸性土の改良）', anim: 'pour', sound: 'soil' });
+d('lime', '石灰', 'fertilizer', 'stone', [0.2, 0.2, 0.2], 'granular', { nutrient: 0, fill: 0.5, stack: 20, desc: '酸性土壌のpHを上げる', obtain: '石を炉で焼成', use: '畑にまく', anim: 'pour', sound: 'soil' });
+T('hoe', 'クワ', 'iron', [1.2, 0.2, 0.03], 1.5, { dur: 1200, speed: 1, jobs: ['till', 'weed'], desc: '耕す・除草（作業専用）', obtain: '鉄と柄から製作', anim: 'till', sound: 'dig' });
+T('sickle', '鎌', 'iron', [0.45, 0.2, 0.02], 0.4, { dur: 800, speed: 1, sharp: 1, jobs: ['reap', 'weed'], desc: '収穫・除草（作業専用）', obtain: '鉄と柄から製作', anim: 'reap', sound: 'reap' });
+T('shears', '毛刈りばさみ', 'iron', [0.3, 0.08, 0.02], 0.4, { dur: 600, speed: 1, sharp: 1, jobs: ['shear', 'prune'], desc: '毛刈り・剪定（動物は傷つかない／作業専用）', obtain: '鉄から製作', anim: 'shear', sound: 'shear' });
+T('watering_can', 'じょうろ', 'iron', [0.5, 0.3, 0.15], 0.8, { dur: 3000, speed: 1, jobs: ['water'], desc: '8L。畑に均一に水をまく', obtain: '鉄板から製作', anim: 'water', sound: 'liquid' });
+T('groom_brush', '動物用ブラシ', 'fiber', [0.2, 0.06, 0.08], 0.2, { dur: 1000, speed: 1, jobs: ['groom'], desc: 'ブラッシングで好感度と毛の品質が上がる（作業専用）', obtain: '繊維と木から製作', anim: 'brush', sound: 'brush' });
+T('rod_bamboo', '竹の釣り竿', 'wood_pine', [3, 0.02, 0.02], 0.3, { dur: 400, speed: 1, jobs: ['fish'], desc: '最大15m・糸強度3kg。しなりが大きい', obtain: '枝と繊維から製作', anim: 'cast', sound: 'reel' });
+T('rod_carbon', 'リール竿', 'iron', [2.7, 0.03, 0.03], 0.25, { dur: 1500, speed: 1.3, jobs: ['fish'], desc: '最大35m・糸強度8kg', obtain: '鉄と繊維から製作', anim: 'cast', sound: 'reel' });
+F('feeder', '自動給餌器', 'wood_pine', [1.2, 0.8, 0.5], 20, { kind: 'feeder', desc: '飼料・干し草を入れると動物が自分で食べる', use: '飼料を補充' });
+F('trough', '水飲み桶', 'wood_oak', [1.5, 0.5, 0.5], 25, { kind: 'trough', desc: '200L。雨水がたまり、水道につなぐと自動給水', use: '水を補充' });
+F('straw_bed', '敷きわらの寝床', 'fiber', [2, 0.2, 2], 15, { kind: 'straw_bed', desc: '家畜小屋の寝床。使ううちに汚れ、厩肥になる', use: '交換・厩肥の回収' });
+F('beehive', '巣箱', 'wood_pine', [0.5, 0.6, 0.5], 20, { kind: 'beehive', desc: 'ミツバチが住み、周囲の花と果樹の受粉を助ける。はちみつが貯まる', use: '採蜜' });
+F('aquarium', '水槽', 'glass', [1.2, 0.6, 0.45], 40, { kind: 'aquarium', desc: '240L・魚20kgまで。水温は室温に従う', use: '釣った魚を飼う' });
+F('hydro_bed', '水耕栽培槽', 'wood_pine', [2, 0.8, 1], 40, { kind: 'hydro_bed', desc: '培養液で土を使わず栽培（温室・室内向け）', use: '苗を植える・培養液を補充' });
+F('drying_rack', '干し台', 'wood_pine', [1.5, 1.2, 0.5], 12, { kind: 'drying_rack', desc: '干し草・果物・衣類を干す。日射と風で乾く', use: '干す' });
 
 export const ITEMS = Object.fromEntries(DEFS.map((x) => {
   const m = MATERIALS[x.material];

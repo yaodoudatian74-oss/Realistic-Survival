@@ -5,6 +5,7 @@ import { SPECIES } from '../sim/plants.js';
 import { layerAt } from '../sim/world.js';
 import { makeDetailTexture, makeBarkTexture, makeCloudTexture, textureSizeFor } from './textures.js';
 import { BuildingRenderer } from './buildings.js';
+import { LifeRenderer } from './life.js';
 
 const SOIL_COLORS = [[0.24, 0.17, 0.10], [0.42, 0.33, 0.22], [0.55, 0.38, 0.26], [0.86, 0.76, 0.55], [0.55, 0.53, 0.5], [0.45, 0.44, 0.43]];
 const GRASS = [[0.20, 0.36, 0.13], [0.62, 0.55, 0.32], [0.45, 0.5, 0.42], [0.33, 0.5, 0.2]];
@@ -32,6 +33,7 @@ export class WorldRenderer {
     this.exposure = 1; this._normalTick = 0;
     this.buildLights(); this.buildTerrain(); this.buildWater(); this.buildPlants(); this.buildSky(); this.buildPrecip();
     this.buildings = new BuildingRenderer(this.scene, sim, quality);
+    this.life = new LifeRenderer(this.scene, sim);
     this.avatar = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1.1, 4, 8), new THREE.MeshStandardMaterial({ color: 0x5577aa, roughness: 0.8 }));
     this.avatar.castShadow = true; this.scene.add(this.avatar);
     this.view = 'first';
@@ -306,7 +308,7 @@ export class WorldRenderer {
     else this.camera.position.copy(eye);
     this.camera.lookAt(eye.clone().add(fwd));
     this.updateSky(dt); this.updatePrecip(dt);
-    this.buildings.syncParts(); this.buildings.syncEntities();
+    this.buildings.syncParts(); this.buildings.syncEntities(); this.life.sync(this.camera);
     this.r.render(this.scene, this.camera);
   }
 }

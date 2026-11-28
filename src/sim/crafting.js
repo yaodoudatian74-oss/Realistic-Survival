@@ -41,6 +41,15 @@ for (const [id, inp, t] of [
   ['curtain', { cloth: 5, rope: 1 }, 2400], ['rain_barrel', { plank_oak: 6, iron_ingot: 2 }, 5400], ['cupboard', { plank_oak: 6, glass_pane: 1, hinge: 2, nail: 40 }, 6000],
   ['wood_stove', { iron_sheet: 3, iron_ingot: 2 }, 5400], ['washtub', { plank_pine: 3, iron_ingot: 1 }, 2400],
 ]) r(id, [id, 1], inp, { station: 'workbench', tool: 'nail', time: t });
+// 農業・畜産・釣り（第62〜67章）
+for (const [id, inp, t] of [['hoe', { iron_ingot: 2, branch: 1 }, 1500], ['sickle', { iron_ingot: 1, branch: 1 }, 1200], ['shears', { iron_ingot: 1 }, 1200], ['watering_can', { iron_sheet: 1 }, 1500], ['rod_carbon', { iron_ingot: 1, fiber: 6 }, 2400], ['feeder', { plank_pine: 6, nail: 30 }, 3600], ['trough', { plank_oak: 6, iron_ingot: 1 }, 3600], ['beehive', { plank_pine: 5, nail: 20 }, 3000], ['aquarium', { glass_pane: 3, plank_oak: 2, resin: 2 }, 4800], ['hydro_bed', { plank_pine: 6, resin: 4, nail: 30 }, 4800], ['drying_rack', { beam_pine: 2, plank_pine: 2, nail: 20 }, 2400]]) r(id, [id, 1], inp, { station: 'workbench', tool: 'nail', time: t });
+r('groom_brush', ['groom_brush', 1], { fiber: 4, branch: 1 }, { time: 600 });
+r('rod_bamboo', ['rod_bamboo', 1], { branch: 2, fiber: 6 }, { time: 900 });
+r('straw_bed', ['straw_bed', 1], { hay: 4 }, { time: 600 });
+r('hay', ['hay', 1], { fiber: 6 }, { time: 600 });
+r('compost', ['compost', 2], { humus: 1, fiber: 6 }, { time: 1200 });
+r('feed', ['feed', 2], { crop_wheat: 2, crop_corn: 1 }, { station: 'workbench', time: 900 });
+r('lime', ['lime', 2], { stone: 2 }, { station: 'furnace', heat: 850, time: 3600 });
 export const RECIPES = Object.fromEntries(R.map((x) => [x.id, x]));
 
 // 道具の選択：その作業ができる道具のうち最も速いもの。なければ null

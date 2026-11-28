@@ -18,6 +18,13 @@ export function initFurniture(kind) {
   if (kind === 'stove') Object.assign(f, { lit: false, fuelKg: 0, fuelType: 'firewood', temp: 15, damper: 0.4 });
   if (kind === 'furnace') Object.assign(f, { lit: false, fuelKg: 0, fuelType: 'firewood', temp: 15, job: null });
   if (kind === 'washtub') f.liters = 0;
+  if (kind === 'feeder') f.feedKg = 0;
+  if (kind === 'trough') f.liters = 0;
+  if (kind === 'straw_bed') f.soil = 0;
+  if (kind === 'beehive') Object.assign(f, { honeyKg: 0, colony: 1 });
+  if (kind === 'aquarium') Object.assign(f, { fish: [], temp: 18, capacityKg: 20 });
+  if (kind === 'hydro_bed') Object.assign(f, { liters: 0, nutrient: 0 });
+  if (kind === 'drying_rack') f.items = [];
   return f;
 }
 
@@ -123,6 +130,18 @@ export class FurnitureSystem {
     sim.catchUp(hours * 3600); sim.body.sleep(hours, q);
     return q;
   }
+  // ---- 畜産・園芸用の家具 ----
+  refillFeeder(e) { const inv = this.sim.inventory; const id = ['feed', 'hay', 'crop_corn', 'crop_wheat'].find((k) => inv[k]?.count > 0); if (!id) return { ok: false, reason: '飼料（配合飼料・干し草・穀物）がありません' }; const n = Math.min(inv[id].count, 5); this.sim.removeItem(id, n); e.f.feedKg += ITEMS[id].mass * n; return { ok: true, msg: `${ITEMS[id].name}を${n}個補充（${e.f.feedKg.toFixed(1)}kg）` }; }
+  fillTrough(e, liters) { e.f.liters = Math.min(200, e.f.liters + liters); }
+  collectManure(e) { if (e.f.soil < 0.5) return { ok: false, reason: 'まだ汚れていません' }; e.f.soil = 0; this.sim.addItem('manure', 2); return { ok: true }; }
+  harvestHoney(e) { if (e.f.honeyKg < 0.5) return { ok: false, reason: 'はちみつがまだ貯まっていません' }; const n = Math.floor(e.f.honeyKg / 0.5); e.f.honeyKg -= n * 0.5; this.sim.addItem('honey', n); return { ok: true, n }; }
+  hang(e, itemId) { const inv = this.sim.inventory; if (!(inv[itemId]?.count > 0)) return { ok: false, reason: '干す物がありません' }; if (e.f.items.length >= 8) return { ok: false, reason: 'いっぱいです' }; this.sim.removeItem(itemId, 1); e.f.items.push({ id: itemId, dry: 0 }); return { ok: true }; }
+  takeDried(e) {
+    const done = e.f.items.filter((x) => x.dry >= 1); if (!done.length) return { ok: false, reason: 'まだ乾いていません' };
+    e.f.items = e.f.items.filter((x) => x.dry < 1);
+    for (const x of done) this.sim.addItem(DRIED[x.id] ?? x.id, 1);
+    return { ok: true, n: done.length };
+  }
   // ---- 時間経過 ----
   step(dt) {
     const sim = this.sim, w = sim.weather, hours = dt / 3600;
@@ -132,6 +151,23 @@ export class FurnitureSystem {
       const room = sim.indoor.roomAt(e.x, e.z, e.y);
       const amb = room ? sim.indoor.state.get(room.id)?.T ?? sim.airT[i] : sim.airT[i];
       switch (f.kind) {
+        case 'feeder': break;
+        case 'trough': if (!room && w.precip > 0.02 && sim.airT[i] > 0) f.liters = Math.min(200, f.liters + w.precip * 20 * hours * 0.75); f.liters = Math.max(0, f.liters - 0.2 * hours * (sim.airT[i] > 25 ? 2 : 1)); break;
+        case 'straw_bed': { const n = sim.animals.list.filter((a) => a.state === 'sleep' && Math.hypot(a.x - e.x, a.z - e.z) < 2.5).length; f.soil = Math.min(1, f.soil + n * 0.004 * hours); break; }
+        case 'beehive': {
+          // ミツバチが周囲の花・果樹から蜜を集める（花の季節に増える）
+          if (!sim.animals.list.some((a) => a.sp === 'bee' && a.hive === e.id)) for (let k = 0; k < 4; k++) { const b = sim.animals.spawn('bee', e.x, e.z); b.hive = e.id; b.home = { x: e.x, z: e.z, r: 40 }; b.owner = 'player'; b.affection = 50; }
+          const flowers = sim.plants.plants.filter((p) => p.flower > 0.3 && Math.hypot(p.x - e.x, p.z - e.z) < 80).length + sim.farm.trees.filter((t) => t.flowers > 0.3 && Math.hypot(t.x - e.x, t.z - e.z) < 80).length * 5;
+          f.honeyKg = Math.min(20, f.honeyKg + Math.min(1, flowers / 30) * 0.05 * hours / 24 * 24 * (sim.airT[i] > 12 ? 1 : 0));
+          break;
+        }
+        case 'aquarium': f.temp = amb + (f.temp - amb) * Math.exp(-dt / (3600 * 8)); break;
+        case 'hydro_bed': f.liters = Math.max(0, f.liters - 1.5 * hours); f.nutrient = Math.max(0, f.nutrient - 0.01 * hours); { const p = sim.farm.plots.get(sim.farm.key(Math.floor(e.x / CELL), Math.floor(e.z / CELL))); if (p) { p.hydro = f.liters > 5; p.n = Math.max(p.n, f.nutrient); p.ph = 6.2; } } break;
+        case 'drying_rack': {
+          const sunF = Math.max(0, Math.sin(sim.time.sunPosition().altitude)) * (room ? 0.2 : 1) * (w.precip > 0.05 && !room ? -1 : 1);
+          for (const it of f.items) it.dry = clamp(it.dry + (sunF * 0.08 + w.windSpeed * 0.004) * hours, 0, 1);
+          break;
+        }
         case 'lamp': if (f.lit) { f.oilH -= hours; if (f.oilH <= 0) { f.oilH = 0; f.lit = false; } } break;
         case 'clock': if (f.springH > 0) { f.springH -= hours; f.shown = sim.time.t; } break; // 止まると針も止まる
         case 'barrel': {
@@ -173,4 +209,6 @@ export class FurnitureSystem {
   lights() { return this.all().filter((e) => (e.f.kind === 'lamp' && e.f.lit) || ((e.f.kind === 'stove' || e.f.kind === 'furnace') && e.f.lit)); }
 }
 export { FUELS };
+// 干し台で乾かすと変化する物（第69章の乾燥保存にも使用）
+export const DRIED = { fiber: 'hay' };
 export function stovePower(f) { return f.lit ? 2000 + 6000 * (f.damper ?? 0.4) : 0; }

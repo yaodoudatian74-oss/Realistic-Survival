@@ -29,6 +29,7 @@ export const PARTS = {
   roof_plank:  { kind: 'roof', name: '板屋根', mat: 'wood_pine', t: 0.02, recipe: { plank_pine: 10 }, fasteners: 40 },
   roof_thatch: { kind: 'roof', name: 'かやぶき屋根', mat: 'fiber', t: 0.3, density: 120, recipe: { thatch: 12, rope: 1 }, fasteners: 0, ties: 8, waterproof: 0.8 },
   roof_metal:  { kind: 'roof', name: '鉄板屋根（母屋付き）', mat: 'iron', t: 0.002, purlin: true, recipe: { iron_sheet: 2, beam_pine: 1 }, fasteners: 30, fastener: 'screw', waterproof: 1 },
+  roof_glass:  { kind: 'roof', name: 'ガラス屋根（温室）', mat: 'glass', t: 0.008, purlin: true, recipe: { glass_pane: 4, beam_pine: 1 }, fasteners: 20, fastener: 'screw', waterproof: 1, glass: 4 },
   brace:       { kind: 'brace', name: '筋交い', mat: 'wood_pine', b: 0.1, h: 0.2, recipe: { beam_pine: 1 }, fasteners: 16, racking: 6 },
 };
 const RANK = { roof: 9, beam: 8, wall: 6, post: 6, brace: 6, floor: 3, found: 0 };
